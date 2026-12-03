@@ -141,14 +141,13 @@
     return {...frame, width, height, paths, stops, markedCanvas: drawMarkup(paths, stops)};
   }
 
-  function render(route) {
+  function offlineRoute(route, geometry) {
     validate(route);
     const selected = route.stops.map(id => places.get(id));
     if (selected.some(p => !p)) {
       throw new Error(t("这条路线有站点缺少离线地图资料。", "Offline map data is unavailable for a stop on this route."));
     }
-    const geometry = window.atlasMap?.getOfflineCartography();
-    if (!geometry?.layers) throw new Error(t("京都离线底图尚未加载。", "The offline Kyoto map has not loaded."));
+
     const projected = [];
     for (let i = 1; i < selected.length; i++) {
       const from = selected[i - 1], to = selected[i];
@@ -157,7 +156,24 @@
       if (!leg || leg.length < 2) throw new Error(t("离线路网缺少一段步行路线。", "A walking segment is missing from the offline network."));
       projected.push(leg.map(fromLocal));
     }
-    const frame = framed(projected, selected);
+    return {projected, selected};
+  }
+
+  // Project all days in the same viewport. A day boundary never creates a walking leg.
+  function combined(parts) {
+    const projected = parts.flatMap(p => p.projected);
+    const selected = new Map(parts.flatMap(p => p.selected).map(stop => [stop.id, stop]));
+    const frame = framed(projected, [...selected.values()]);
+    frame.pathRoutes = parts.flatMap((part, index) => part.projected.map(() => index));
+    const numbers = new Map(frame.stops.map((stop, i) => [stop.id, i + 1]));
+    frame.routeNumbers = parts.map(part => part.selected.map(stop => numbers.get(stop.id)));
+    return frame;
+  }
+
+  function render(route) {
+    const geometry = window.atlasMap?.getOfflineCartography();
+    if (!geometry?.layers) throw new Error(t("京都离线底图尚未加载。", "The offline Kyoto map has not loaded."));
+    const frame = combined((route.parts || [route]).map(part => offlineRoute(part, geometry)));
     return {...frame, canvas: drawBasemap(frame, geometry.layers), attribution: osmCredit, attributionUrl: osmUrl,
       routeAttribution: t("步行路线", "Walking route") + " · " + osmCredit};
   }
@@ -215,21 +231,29 @@
         "Some walking directions are unavailable. Check the Google Maps and walking directions connection."));
     }
     const stops = selected.map(p => ({id: p.id, name: p.name, lat: positions.get(p.id).lat, lng: positions.get(p.id).lng}));
-    const frame = framed(projected, stops);
+    return {projected, selected:stops, sources};
+  }
+
+  function combinedLive(routes, stopsOnly, lookups) {
+    const parts = routes.map(route => liveFrame(route, stopsOnly, lookups));
+    if (parts.some(part => !part)) return null;
+    const frame = combined(parts);
+    const sources = new Set(parts.flatMap(part => [...part.sources]));
     const credits = [sources.has("google") && "Google Maps", sources.has("osm") && osmCredit].filter(Boolean);
     const routeAttribution = credits.length ? t("步行路线", "Walking route") + " · " + credits.join(" / ") : "";
     return {...frame, routeAttribution, attribution: routeAttribution, attributionUrl: sources.has("osm") ? osmUrl : ""};
   }
 
   async function googleFrame(route, {signal, stopsOnly = false} = {}) {
-    validate(route, stopsOnly);
+    const routes = route.parts || [route];
+    routes.forEach(part => validate(part, stopsOnly));
     signal?.throwIfAborted();
-    const selected = {id: route.id, stops: [...route.stops]};
+    const selected = routes.map(part => ({id: part.id, stops: [...part.stops]}));
     const lookups = new Set();
-    const release = !stopsOnly && window.atlasGoogleWalking?.watchForPoster(selected);
+    const releases = stopsOnly ? [] : selected.map(part => window.atlasGoogleWalking?.watchForPoster(part));
     const events = ["aina-google-walking-updated", "aina-place-name-updated", "atlas:basemap-state"];
     try {
-      const ready = liveFrame(selected, stopsOnly, lookups);
+      const ready = combinedLive(selected, stopsOnly, lookups);
       if (ready) return ready;
       return await new Promise((resolve, reject) => {
         const timeout = setTimeout(() => finish(reject, new Error(stopsOnly
@@ -244,14 +268,14 @@
         function cancel() { finish(reject, signal.reason); }
         function check() {
           try {
-            const frame = liveFrame(selected, stopsOnly, lookups);
+            const frame = combinedLive(selected, stopsOnly, lookups);
             if (frame) finish(resolve, frame);
           } catch (error) { finish(reject, error); }
         }
         for (const event of events) window.addEventListener(event, check);
         signal?.addEventListener("abort", cancel, {once:true});
       });
-    } finally { if (release) release(); }
+    } finally { releases.forEach(release => release?.()); }
   }
   window.atlasArtSource = {render, googleFrame};
 })();

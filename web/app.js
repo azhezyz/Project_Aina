@@ -10,7 +10,7 @@
   const query = $("query"), body = $("sheet-body");
   const storeKey = "kyoto.walking.atlas.v1";
   let restored;
-  try { restored = JSON.parse(localStorage.getItem(storeKey)); } catch { /* Storage is optional. */ }
+  try { restored = JSON.parse(window.atlasStorage.local.getItem(storeKey)); } catch { /* Storage is optional. */ }
   const staleCoordinates = catalog.restore(restored?.savedPlaces);
   const recoveredPlaces = catalog.recoverReferences(restored?.routes, restored?.pinnedIds);
   const validRoutes = Array.isArray(restored?.routes) &&
@@ -35,16 +35,48 @@
     ? restored.visibleIds.filter(id => ids.has(id)) : routes.map(r => r.id);
   // Version one initially displayed just the eastern route. Expose the second demo once.
   if (migrating && ids.has("gion-walk") && initialVisible.includes("east-walk") && !initialVisible.includes("gion-walk")) initialVisible.push("gion-walk");
+  const editingKey = "aina.editing-route";
+  let draftId = null;
+  try {
+    const savedId = window.atlasStorage.session.getItem(editingKey);
+    if (routes.some(r => r.id === savedId && r.status === "draft")) draftId = savedId;
+  } catch { /* Per-tab storage is optional. */ }
   const state = {
-    places, routes, activeRouteId: ids.has(restored?.activeRouteId) ? restored.activeRouteId : routes[0]?.id ?? null,
-    visibleIds: initialVisible, editingRouteId: null,
+    places, routes, activeRouteId: draftId ?? (ids.has(restored?.activeRouteId) ? restored.activeRouteId : routes[0]?.id ?? null),
+    visibleIds: initialVisible, editingRouteId: draftId,
+    favorites: window.atlasFavorites.clean(restored?.favorites),
     pinnedIds: Array.isArray(restored?.pinnedIds) ? [...new Set(restored.pinnedIds.filter(id => byId.has(id)))].slice(0, 2) : [],
     view: "routes", selectedId: null, webBack: "place",
     appearance: window.atlasLayerPrefs.read(), basemap: map.getBasemapState(),
     streetView: "closed", streetViewMessage: "", capturingMap:false, captureMessage:""
   };
   const palette = ["#3272a1", "#84619d", "#b25156", "#417943", "#087e83", "#c36138"];
-  const recentlyDeleted = [];
+  const editor = window.atlasEditor, favorites = window.atlasFavorites;
+  let preview = null;
+  function mapState() {
+    return preview ? {...state, routes:[preview], activeRouteId:preview.id, visibleIds:[preview.id], pinnedIds:[]} : state;
+  }
+  function endPreview() {
+    if (!preview) return;
+    preview = null;
+    $("preview-exit").hidden = true;
+    map.keepView();
+    render();
+  }
+  function previewTrip(trip) {
+    const route = trip.routes?.[0] || trip;
+    if (!route.stops?.length) { notify(t("还没有可预览的站点","No stops to preview")); return; }
+    for (const id of route.stops) {
+      if (!byId.has(id) && id.startsWith("google:")) catalog.register({placeId:id.slice(7)});
+    }
+    preview = {...route, id:"preview-" + crypto.randomUUID(), color:route.color || "#087e83"};
+    sheet.setLevel("closed");
+    $("preview-exit").hidden = false;
+    $("preview-exit").textContent = t("退出预览 · ","Exit preview · ") + route.name + " ×";
+    render();
+    for (const id of route.stops) { const p=byId.get(id); if (p?.dynamic) requestName(p); }
+    map.focusRoute(preview);
+  }
   let nameTarget = null, namedStop = null, pendingFocus = null, noticeTimer = 0, undoTimer = 0, expiryTimer = 0;
   const directNames = new Map(), visibleLabels = new Set();
   const mapTargets = new Set(), editorTargets = new Set();
@@ -123,14 +155,61 @@
     return base + (localize ? translatedCopySuffix : copySuffix).repeat(depth);
   }
 
+  function snapshotTrip() {
+    const {routes, activeRouteId, visibleIds, pinnedIds} = state;
+    const savedPlaces = catalog.snapshot(routes, [...pinnedIds,...state.favorites.map(f=>f.id)]);
+    // Keep provider display names out of persisted route titles.
+    const savedRoutes = routes.map(({minutes, km, zh, en, ...r}) => ({...r, name: r.defaultName || fixedTitle(r,false)}));
+    return {schemaVersion:5, routes:savedRoutes, activeRouteId, visibleIds, pinnedIds, savedPlaces, favorites:state.favorites};
+  }
+  function syncData() {
+    const trip = snapshotTrip();
+    // Coordinates have a limited cache lifetime on each device.
+    trip.savedPlaces = trip.savedPlaces.map(({placeId, number, label}) => ({placeId, number, label}));
+    return JSON.parse(JSON.stringify({trip, preferences:state.appearance}));
+  }
+  function applyData({trip, preferences}) {
+    editor.reset();
+    catalog.restore(trip.savedPlaces);
+    state.favorites = favorites.clean(trip.favorites);
+    catalog.recoverReferences(trip.routes, trip.pinnedIds);
+    state.routes = trip.routes.map(r => ({...r, stops:[...r.stops]}));
+    state.visibleIds = [...trip.visibleIds];
+    state.pinnedIds = [...trip.pinnedIds];
+    if (!state.routes.some(r => r.id === state.editingRouteId)) {
+      state.editingRouteId = null;
+      if (state.view === "route") state.view = "routes";
+    }
+    state.activeRouteId = state.editingRouteId || trip.activeRouteId;
+    if (preferences) {
+      state.appearance = preferences;
+      window.atlasLayerPrefs.save(preferences);
+      map.setAppearance(preferences);
+    }
+    map.setState(mapState());
+    state.routes.forEach(updateEstimate);
+    save();
+    render();
+    locateVisibleStops();
+    scheduleExpiry();
+  }
+  function locateVisibleStops() {
+    if (map.getBasemapState() !== "google") return;
+    for (const id of new Set(state.routes.filter(r => state.visibleIds.includes(r.id)).flatMap(r => r.stops))) {
+      const place = byId.get(id);
+      if (place?.dynamic && !Number.isFinite(place.lat)) requestName(place);
+    }
+  }
   function save() {
     try {
-      const { routes, activeRouteId, visibleIds, pinnedIds } = state;
-      const savedPlaces = catalog.snapshot(routes, pinnedIds);
-      // A generated title can contain a Google display name. Rebuild it on screen.
-      const savedRoutes = routes.map(({minutes, km, zh, en, ...r}) => ({...r, name: r.defaultName || fixedTitle(r,false)}));
-      localStorage.setItem(storeKey, JSON.stringify({ schemaVersion: 5, routes: savedRoutes, activeRouteId, visibleIds, pinnedIds, savedPlaces }));
+      const id = state.editingRouteId;
+      if (id) window.atlasStorage.session.setItem(editingKey, id);
+      else window.atlasStorage.session.removeItem(editingKey);
+    } catch { /* Local route persistence is independent of tab storage. */ }
+    try {
+      window.atlasStorage.local.setItem(storeKey, JSON.stringify(snapshotTrip()));
     } catch { notify(t("当前浏览器无法保存，行程仍可在本页使用","Your browser could not save this trip. You can still use it in this tab.")); }
+    window.atlasSync.changed();
   }
   function notify(message) {
     const notice = $("notice");
@@ -154,7 +233,8 @@
       const numberedTitle = template[0].replace(/^步行路线 /, t("步行路线 ", "Walking Route "));
       r.name = (title ? title + t(" · 步行路线"," · Walking Route") : numberedTitle) + translatedCopySuffix.repeat(template.length - 1);
     }
-    map.setState(state);
+    map.setState(mapState());
+    $("atlas").classList.toggle("ae-editing",state.view==="route");
     windows.refresh(state);
     updateEditingChip();
     if (state.view === "name") renderName();
@@ -162,12 +242,12 @@
     watchPanelLabels();
     cancelAnimationFrame(observeFrame);
     observeFrame = requestAnimationFrame(watchMapLabels);
-    window.atlasGoogleWalking?.sync(state);
+    window.atlasGoogleWalking?.sync(mapState());
   }
   function updateEditingChip() {
     const chip = $("editing-chip");
     const route = state.routes.find(r => r.id === state.editingRouteId);
-    chip.hidden = !route || (state.view === "route" && sheet.getLevel() !== "closed");
+    chip.hidden = !!preview || !route || (state.view === "route" && sheet.getLevel() !== "closed");
     if (!route || chip.hidden) return;
     chip.style.setProperty("--route-color", route.color);
     chip.querySelector("strong").textContent = route.name;
@@ -193,13 +273,13 @@
     const handoff = {nextLang, time:Date.now(), view, query:query.value, selectedId, editingRouteId, webBack,
       nameTarget, namedStop, nameDraft:body.querySelector('.name-form input')?.value,
       level:sheet.getLevel(), windows:windows.snapshot()};
-    try { sessionStorage.setItem(handoffKey, JSON.stringify(handoff)); } catch { /* Optional per-tab state. */ }
+    try { window.atlasStorage.session.setItem(handoffKey, JSON.stringify(handoff)); } catch { /* Optional per-tab state. */ }
   });
   function restoreWorkspace() {
     let handoff;
     try {
-      handoff = JSON.parse(sessionStorage.getItem(handoffKey));
-      sessionStorage.removeItem(handoffKey);
+      handoff = JSON.parse(window.atlasStorage.session.getItem(handoffKey));
+      window.atlasStorage.session.removeItem(handoffKey);
     } catch { return; }
     if (handoff?.nextLang !== lang || !Number.isFinite(handoff.time) || Date.now() - handoff.time > 120000) return;
     const openWindows = Array.isArray(handoff.windows) ? handoff.windows : [];
@@ -230,14 +310,14 @@
     pendingFocus = focus && !Number.isFinite(place.lat) ? id : null;
     state.selectedId = id;
     if (windows.isDesktop()) {
-      map.setState(state);
+      map.setState(mapState());
       windows.open(id);
     } else setView("place");
     if (focus && Number.isFinite(place.lat)) map.focusPlace(place);
     if (place.detailLoaded) requestName(place, true);
   }
   function refreshPlaceRoutes(place) {
-    map.setState(state);
+    map.setState(mapState());
     const affected = state.routes.filter(r => r.stops.includes(place.id));
     affected.forEach(updateEstimate);
     if (affected.length || state.pinnedIds.includes(place.id)) save();
@@ -253,7 +333,7 @@
     clearTimeout(expiryTimer);
     const expired = catalog.expire();
     if (expired.length) {
-      map.setState(state);
+      map.setState(mapState());
       state.routes.filter(r => r.stops.some(id => expired.includes(id))).forEach(updateEstimate);
       save(); render();
     }
@@ -263,11 +343,14 @@
     }
     if (Number.isFinite(next)) expiryTimer = setTimeout(scheduleExpiry, Math.min(2147483647, Math.max(1, next - Date.now())));
   }
+  function activateRoute(id) {
+    state.activeRouteId = state.editingRouteId = id;
+    showRoute(id);
+  }
   function openRoute(id) {
     const route = state.routes.find(r => r.id === id);
     if (!route) return;
-    state.activeRouteId = state.editingRouteId = id;
-    showRoute(id);
+    activateRoute(id);
     state.selectedId = null;
     save(); setView("route");
     map.focusRoute?.(route);
@@ -277,22 +360,14 @@
   function showRoute(id) {
     if (!state.visibleIds.includes(id)) state.visibleIds.push(id);
   }
-  function updateUndoNotice() {
+  function dismissDelete() {
     clearTimeout(undoTimer);
-    const last = recentlyDeleted.at(-1);
-    const banner = $("delete-feedback");
-    banner.hidden = !last;
-    if (!last) return;
-    $("deleted-name").textContent = t("已删除「" + last.route.name + "」", "Deleted “" + last.route.name + "”");
-    undoTimer = setTimeout(() => {
-      recentlyDeleted.length = 0;
-      banner.hidden = true;
-    }, 8000);
+    $("delete-feedback").hidden = true;
   }
   function deleteRoute(route) {
     const index = state.routes.indexOf(route);
     if (index < 0) return;
-    recentlyDeleted.push({ route, index, visibleIndex: state.visibleIds.indexOf(route.id) });
+    editor.checkpoint();
     state.routes.splice(index, 1);
     state.visibleIds = state.visibleIds.filter(id => id !== route.id);
     if (state.activeRouteId === route.id) {
@@ -304,31 +379,25 @@
       state.view = "routes";
       body.scrollTop = 0;
     }
-    save(); render(); updateUndoNotice();
+    save(); render();
+    $("deleted-name").textContent = t("已删除「"+route.name+"」","Deleted “"+route.name+"”");
+    $("delete-feedback").hidden = false;
+    undoTimer = setTimeout(dismissDelete,8000);
   }
-  function undoDelete() {
-    const entry = recentlyDeleted.pop();
-    if (!entry) return;
-    state.routes.splice(entry.index, 0, entry.route);
-    if (entry.visibleIndex >= 0) state.visibleIds.splice(entry.visibleIndex, 0, entry.route.id);
-    state.activeRouteId ??= entry.route.id;
-    save(); render(); updateUndoNotice();
-  }
-  function nextDraft(firstStop) {
+  function createDraft() {
     let n = 1;
     while (state.routes.some(r => (r.defaultName || r.name) === "步行路线 " + n || r.name === t("步行路线 ", "Walking Route ") + n)) n++;
     const defaultName = "步行路线 " + n;
     const route = { id: crypto.randomUUID(), name: defaultName, defaultName,
       color: palette[(state.routes.length - initialRoutes.length + palette.length) % palette.length],
-      stops: firstStop ? [firstStop] : [], minutes: 0, km: 0, status: "draft" };
+      stops: [], minutes: 0, km: 0, status: "draft" };
     state.routes.unshift(route);
-    openRoute(route.id);
     return route;
   }
   function leaveEditor(complete) {
     const route = state.routes.find(r => r.id === state.editingRouteId);
     if (!route || (complete && route.stops.length < 2)) return;
-    if (complete) route.status = "complete";
+    if (complete) { editor.checkpoint(); route.status = "complete"; }
     state.editingRouteId = null;
     state.selectedId = null;
     save();
@@ -359,6 +428,7 @@
       if (place) catalog.label(place, name);
       else if (!name) { field.focus(); return; }
       else if (route) {
+        editor.checkpoint();
         route.name = name;
         delete route.defaultName;
         delete route.nameOrigin;
@@ -372,6 +442,7 @@
     state.appearance = prefs;
     state.streetViewMessage = "";
     map.setAppearance(prefs);
+    window.atlasSync.changed();
     if (!window.atlasLayerPrefs.save(prefs)) {
       notify(t("当前浏览器无法保存图层设置，本页仍可使用。","Layer settings will last for this page session."));
     }
@@ -391,7 +462,7 @@
     render();
   }
   async function captureViewport() {
-    if (state.capturingMap || state.basemap !== "google" || state.appearance.type !== "roadmap" || state.streetView !== "closed") return;
+    if (window.atlasStorage.cloud || state.capturingMap || state.basemap !== "google" || state.appearance.type !== "roadmap" || state.streetView !== "closed") return;
     state.capturingMap = true; state.captureMessage = "";
     render();
     try {
@@ -405,8 +476,16 @@
     }
   }
   function act(type, value, extra) {
+    if (preview && !["close","place","website","back","pin","compare","favorite"].includes(type)) endPreview();
     const route = state.routes.find(r => r.id === value);
     switch (type) {
+      case "undo": editor.restore(); break;
+      case "redo": editor.restore(true); break;
+      case "favorite": favorites.edit(value); break;
+      case "favorites": favorites.open(); break;
+      case "share": window.atlasShare.open(value); break;
+      case "memories": window.atlasMemories.open(value); break;
+      case "sync": window.atlasSync.open(); break;
       case "googleSettings": window.atlasPlaceCard.settings(); break;
       case "layers":
         state.streetViewMessage = ""; state.captureMessage = "";
@@ -428,7 +507,7 @@
       case "captureViewport": void captureViewport(); break;
       case "place": openPlace(value, byId.get(value)?.dynamic); break;
       case "route": openRoute(value); break;
-      case "artMap": if (route) window.atlasArtMap.open(route); break;
+      case "artMap": if (route) window.atlasArtMap.open(route,state.routes); break;
       case "routes": state.selectedId = null; setView("routes"); break;
       case "pin": {
         if (!byId.has(value)) break;
@@ -452,7 +531,7 @@
         if (!route) break;
         state.visibleIds = state.visibleIds.includes(value) ? state.visibleIds.filter(id => id !== value) : [...state.visibleIds,value];
         save(); render();
-        if (state.visibleIds.includes(value)) map.focusRoute?.(route);
+        if (state.visibleIds.includes(value)) { locateVisibleStops(); map.focusRoute?.(route); }
         break;
       case "selectRoute":
         if (route) openRoute(value);
@@ -460,6 +539,7 @@
       case "deleteRoute": if (route) deleteRoute(route); break;
       case "duplicate": {
         if (!route) break;
+        editor.checkpoint();
         const id = crypto.randomUUID();
         const origin = route.nameOrigin || {text:route.name};
         const copy = { ...route, id, name: route.name + translatedCopySuffix, stops: [...route.stops], status: "draft",
@@ -468,7 +548,7 @@
           color: palette[(state.routes.length - initialRoutes.length + palette.length) % palette.length] };
         state.routes.unshift(copy); showRoute(id); openRoute(id); notify(t("路线副本已保存","Route copy saved")); break;
       }
-      case "newRoute": nextDraft(); break;
+      case "newRoute": editor.checkpoint(); openRoute(createDraft().id); break;
       case "rename": if (route) { namedStop = null; nameTarget = route.id; setView("name"); } break;
       case "labelStop": if (byId.get(value)?.dynamic) { nameTarget = null; namedStop = value; setView("name"); } break;
       case "retryWalking": if (route) window.atlasGoogleWalking?.retry(route, state); break;
@@ -484,31 +564,58 @@
         else setView("routes");
         break;
       case "add": {
-        if (!byId.has(value)) break;
-        const editing = state.routes.find(r => r.id === state.editingRouteId);
-        if (!editing) { nextDraft(value); notify(t("已新建路线，并设为第一站","New route started here")); break; }
-        if (editing.stops.includes(value)) { notify(t("这个地点已经在当前路线中","This place is already on your route")); break; }
-        editing.stops.push(value);
+        const place = byId.get(value);
+        if (!place) break;
+        // Resolve the target on click, even for cards opened before the draft existed.
+        let editing = state.routes.find(r => r.id === state.editingRouteId);
+        if (!editing && state.editingRouteId != null) { notify(t("请重新选择要编辑的路线", "Choose a route to edit again")); break; }
+        if (editing?.stops.includes(value)) { notify(t("这个地点已经在当前路线中","This place is already on your route")); break; }
+        editor.checkpoint();
+        editing ??= createDraft();
+        const slot = Number.isInteger(extra) ? Math.min(editing.stops.length,Math.max(0,extra)) : editing.stops.length;
+        editing.stops.splice(slot,0,value);
         editing.status = "draft";
-        updateEstimate(editing); openRoute(editing.id); notify(t("已加入第 " + editing.stops.length + " 站","Added stop " + editing.stops.length)); break;
+        activateRoute(editing.id);
+        pendingFocus = null;
+        map.keepView();
+        updateEstimate(editing);
+        save();
+        render();
+        const n = slot+1;
+        notify(t(place.name + " · 已加入第 " + n + " 站", place.name + " · Added as stop " + n));
+        break;
       }
       case "removeStop": case "moveUp": case "moveDown": {
         if (!route || route.id !== state.editingRouteId) break;
         const i = Number(extra);
         if (!Number.isInteger(i) || i < 0 || i >= route.stops.length) break;
-        if (type === "removeStop") route.stops.splice(i, 1);
+        if (type === "removeStop") { editor.checkpoint(); route.stops.splice(i, 1); }
         else {
           const to = i + (type === "moveUp" ? -1 : 1);
           if (to < 0 || to >= route.stops.length) break;
+          editor.checkpoint();
           [route.stops[i],route.stops[to]] = [route.stops[to],route.stops[i]];
         }
-        route.status = "draft"; updateEstimate(route); save(); render(); break;
+        route.status = "draft"; commitEdit(); break;
       }
       case "close": sheet.setLevel("closed"); query.blur(); break;
       case "resetView": map.resetView(); break;
     }
   }
 
+  function commitEdit() {
+    if (!state.editingRouteId && state.view==="route") state.view="routes";
+    map.keepView();
+    state.routes.forEach(updateEstimate);
+    save(); render();
+  }
+  editor.start({state,body,commit:commitEdit,dismiss:dismissDelete,notify,
+    name:id=>byId.get(id)?.name || "",add:(id,slot)=>act("add",id,slot),
+    preview:()=>!!preview,highlight:id=>map.setState({...mapState(),selectedId:id || state.selectedId})});
+  favorites.start({list:()=>state.favorites,place:id=>openPlace(id,true),add:id=>act("add",id),
+    has:id=>state.routes.find(r=>r.id===state.editingRouteId)?.stops.includes(id),
+    change:items=>{state.favorites=items;save();render();}});
+  $("preview-exit").onclick=endPreview;
   windows.mount({ container: $("place-windows"), byId, actions: act });
   $("map-source").addEventListener("click", () => window.atlasPlaceCard.settings());
   let streetViewPanelLevel = "closed";
@@ -535,10 +642,11 @@
       google:t("Google 底图","Google Maps"),error:t("离线底图 · 查看连接状态","Offline map · Check connection")};
     $("map-source").textContent = labels[event.detail.state] || t("京都步行地图","Kyoto walking map");
     catalog.refreshNames();
-    map.setState(state);
+    map.setState(mapState());
     state.routes.forEach(updateEstimate);
     if (event.detail.state === "google") {
       const active = state.routes.find(r => r.id === state.activeRouteId && state.visibleIds.includes(r.id));
+      locateVisibleStops();
       // Restore the starting badge even when a previous location cache expired.
       const first = byId.get(active?.stops[0]);
       if (first && !Number.isFinite(first.lat)) requestName(first);
@@ -557,7 +665,7 @@
     render();
   });
   window.addEventListener("aina-google-walking-updated", event => {
-    map.setState(state);
+    map.setState(mapState());
     const changed = event.detail?.routeIds || state.visibleIds;
     state.routes.filter(r => changed.includes(r.id)).forEach(updateEstimate);
     render();
@@ -587,7 +695,7 @@
   map.setAppearance(state.appearance);
   map.setGoogleBasemap(window.atlasGoogle.isConfigured());
   if (map.getRouteMeters) state.routes.forEach(updateEstimate);
-  sheet.mount({ sheet: $("sheet"), handle: $("sheet-handle"), body, onHeight: height => map.setBottom(height),
+  sheet.mount({ sheet: $("sheet"), handle: $("sheet-handle"), body, onHeight: height => map.setBottom(state.view==="route" && innerWidth>=960 ? 0 : height),
     onCloseWindows: () => {
       const count = windows.closeAll();
       if (count) notify(t("已关闭 " + count + " 个地点窗口","Closed " + count + (count === 1 ? " place window" : " place windows")));
@@ -604,10 +712,21 @@
   scheduleExpiry();
   restoreWorkspace();
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) { scheduleExpiry(); window.atlasGoogleWalking?.sync(state); }
+    if (!document.hidden) { scheduleExpiry(); window.atlasGoogleWalking?.sync(mapState()); }
   });
   if (staleCoordinates || recoveredPlaces || restored?.schemaVersion !== 5 || !validRoutes) save();
-  $("undo-delete").addEventListener("click", undoDelete);
+  const untouched = routes.length === initialRoutes.length && routes.every((r,i) =>
+    r.id === initialRoutes[i].id && r.nameOrigin?.preset === r.id && r.status === "complete" &&
+    JSON.stringify(r.stops) === JSON.stringify(initialRoutes[i].stops)) &&
+    !state.favorites.length && !state.pinnedIds.length && state.visibleIds.length === routes.length &&
+    JSON.stringify(state.appearance) === JSON.stringify(window.atlasLayerPrefs.defaults);
+  window.atlasSync.start({read:syncData, apply:applyData, untouched,
+    busy:() => editor.busy() || state.view === "name" || Boolean(document.querySelector("dialog[open]:not(#sync-dialog)"))});
+  if (window.AINA_CONFIG?.cloudSyncEnabled) window.atlasShare.start({read:syncData,apply:applyData,preview:previewTrip,notify});
+  window.atlasMemories.start({routes:()=>state.routes,focus:id=>{
+    const r=state.routes.find(r=>r.id===id); if (r) previewTrip(r);
+  },art:id=>act("artMap",id),preview:previewTrip,notify});
+  $("undo-delete").addEventListener("click", ()=>editor.restore());
   $("editing-chip").addEventListener("click", () => openRoute(state.editingRouteId));
   window.atlasSearchBox.mount({input:query, onPlace:data => googlePlace(data, true),
     onSettings:() => window.atlasPlaceCard.settings()});
@@ -615,6 +734,7 @@
     if (event.target === query || event.isComposing || document.querySelector("dialog[open]")) return;
     if (state.streetView === "open") return;
     const editing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (event.key === "Escape" && preview) { endPreview(); return; }
     if (event.key === "/" && !editing) { event.preventDefault(); query.focus(); }
     if (event.key === "Escape" && (editing || sheet.getLevel() !== "closed")) { event.preventDefault(); query.blur(); sheet.setLevel("closed"); }
     if (event.target === $("map")) {

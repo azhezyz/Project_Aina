@@ -5,10 +5,10 @@
   const supported = value => value === "en" || value === "zh-CN";
   const requested = url.searchParams.get("lang");
   let saved;
-  try { saved = localStorage.getItem(key); } catch { /* URLs work without storage. */ }
+  try { saved = window.atlasStorage.local.getItem(key); } catch { /* URLs work without storage. */ }
   const lang = supported(requested) ? requested : supported(saved) ? saved : "zh-CN";
   if (supported(requested) && saved !== lang) {
-    try { localStorage.setItem(key, lang); } catch { /* A shared link is sufficient. */ }
+    try { window.atlasStorage.local.setItem(key, lang); } catch { /* A shared link is sufficient. */ }
   }
 
   const en = lang === "en";

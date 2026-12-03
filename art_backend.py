@@ -19,7 +19,15 @@ MAX_REQUEST_BYTES = 2 * MAX_ENCODED + 4096
 STYLES = {
     "watercolor": "Delicate transparent watercolor washes on warm paper, muted sage and ochre.",
     "ink": "Fine pen-and-ink linework on ivory paper, restrained hatching and pale grey washes.",
-    "woodcut": "A hand-printed Japanese woodblock palette of indigo, faded green and warm cream.",
+    "woodcut": "Ukiyo-e woodblock print, carved indigo outlines, warm cream washi, vermilion accents and bokashi gradients.",
+    "europe": "A 19th-century European city atlas, fine copperplate engraving, antique parchment, faded oxblood and moss washes.",
+    "nordic": "Restrained Nordic design with crisp minimalist geometry, pale fjord blue, cool white, muted sage and soft clay.",
+    "pixel": "Retro 16-bit RPG town map with carefully clustered pixel art, tiled roof textures, crisp stepped edges and limited colors.",
+    "isometric": "Miniature city diorama. Suggest isometric building volumes with tiny shaded roof facets and short contact shadows in each footprint. Keep the camera perfectly overhead.",
+    "journal": "Layered travel journal collage on ivory paper, translucent tape textures, torn paper edges, ink washes and postage-stamp textures without text.",
+    "cyanotype": "Architectural cyanotype on deep Prussian blue, luminous ivory linework, fine stippling and faint photographic grain.",
+    "neon": "Midnight city in dark navy and violet, delicate luminous cyan streets, warm window lights and restrained magenta reflections.",
+    "architecture": "Monochrome architectural pen drawing on white paper. Precise black roof details, fine cross-hatching and clean negative space.",
 }
 
 
@@ -30,7 +38,7 @@ class ArtError(Exception):
         super().__init__(message)
 
 
-def check_png(encoded, *, markup=False):
+def check_png(encoded, *, markup=False, sizes=((WIDTH, HEIGHT),)):
     """Check the canvas contract without allocating a decompressed raster."""
     if not isinstance(encoded, str) or not 0 < len(encoded) <= MAX_ENCODED:
         raise ValueError()
@@ -38,7 +46,7 @@ def check_png(encoded, *, markup=False):
     if not (57 <= len(data) <= MAX_IMAGE_BYTES
             and data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
             and data.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")
-            and struct.unpack(">II", data[16:24]) == (WIDTH, HEIGHT)):
+            and struct.unpack(">II", data[16:24]) in sizes):
         raise ValueError()
     has_alpha = data[25] in (4, 6)
     has_pixels = False
@@ -109,7 +117,7 @@ def edit_image(body, key):
         "Paint the provided walking map as a full-bleed, north-up, two-dimensional cartographic illustration. "
         + STYLES[body["style"]] +
         " Preserve the exact frame, scale, coordinates, street topology, riverbanks, green spaces and intersections. "
-        "Keep all ground features aligned with the input edge to edge. The separate markup shows a walk and its "
+        "Keep all ground features aligned with the input edge to edge. The separate markup shows one or more walking routes and their "
         "numbered stops solely as registration guides. Omit every guide stroke, marker, route color and number "
         "from your output. Keep the underlying streets visible at those locations. Do not add routes, roads, "
         "buildings, symbols, lettering, labels, captions, legends, borders, perspective or decorative landmarks. "
@@ -147,30 +155,62 @@ def edit_image(body, key):
         conn.close()
 
 
+_LOCAL_USER = object()
+
+
 class ArtMapEditor:
-    """Serialize billable edits and replay an immediate duplicate's successful result."""
+    """Per-process deduplication and optional quotas for server-authenticated users."""
+
+    # A data URL may occupy nearly 11 MiB. Retain only a few immediate retries.
+    MAX_RECENT = 4
+    REPLAY_SECONDS = 5
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.recent = None
+        self.pending = set()
+        self.recent = {}
+        self.usage = {}
+        self.usage_day = None
 
-    def generate(self, raw, key):
-        if not self.lock.acquire(blocking=False):
-            raise ArtError(409, "busy", "A map is being generated. Wait for it to finish.")
+    def generate(self, raw, key, *, user_id=_LOCAL_USER, daily_limit=None):
+        """Only the local server omits user_id. Count successes by UTC request day."""
+        if user_id is not _LOCAL_USER and (not isinstance(user_id, str) or not user_id.strip()):
+            raise ArtError(401, "unauthorized", "Sign in to generate a map.")
+        body = parse_request(raw)
+        signature = hashlib.sha256()
+        for field in ("style", "reference", "markup"):
+            signature.update(body[field].encode("ascii"))
+            signature.update(b"\x00")
+        digest = signature.digest()
+
+        with self.lock:
+            if user_id in self.pending:
+                raise ArtError(409, "busy", "A map is being generated. Wait for it to finish.")
+            now = time.monotonic()
+            self.recent = {uid: row for uid, row in self.recent.items() if row[1] > now}
+            cached = self.recent.get(user_id)
+            if cached and cached[0] == digest:
+                return cached[2]
+
+            day = int(time.time() // 86400)
+            if self.usage_day != day:
+                self.usage.clear()
+                self.usage_day = day
+            if daily_limit is not None and self.usage.get(user_id, 0) >= daily_limit:
+                raise ArtError(429, "daily_limit", "Daily image limit reached. Try again after midnight UTC.")
+            self.pending.add(user_id)
+            self.recent.pop(user_id, None)
+
+        # Hold the lock only for bookkeeping so other users can edit concurrently.
         try:
-            body = parse_request(raw)
-            signature = hashlib.sha256()
-            for field in ("style", "reference", "markup"):
-                signature.update(body[field].encode("ascii"))
-                signature.update(b"\x00")
-            digest = signature.digest()
-            if self.recent:
-                previous, expires, image = self.recent
-                if previous == digest and time.monotonic() < expires:
-                    return image
-            self.recent = None
             image = edit_image(body, key)
-            self.recent = (digest, time.monotonic() + 5, image)
+            with self.lock:
+                if daily_limit is not None and self.usage_day == day:
+                    self.usage[user_id] = self.usage.get(user_id, 0) + 1
+                if len(self.recent) >= self.MAX_RECENT:
+                    del self.recent[next(iter(self.recent))]
+                self.recent[user_id] = (digest, time.monotonic() + self.REPLAY_SECONDS, image)
             return image
         finally:
-            self.lock.release()
+            with self.lock:
+                self.pending.remove(user_id)

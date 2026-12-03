@@ -97,6 +97,7 @@
     });
     function finish(e) {
       if (!drag || drag.id !== e.pointerId) return;
+      if (window.atlasEditor?.dropped?.(e.pointerId)) placeAt(record,drag.left,drag.top);
       drag = null;
       record.node.removeAttribute("data-moving");
     }
@@ -150,8 +151,9 @@
   function sync(record) {
     const {p, placeInfo} = record;
     const inRoute = route => route?.stops.includes(p.id);
-    const route = state.routes?.find(r => r.id === state.editingRouteId && inRoute(r)) ||
-      state.routes?.find(r => state.visibleIds?.includes(r.id) && inRoute(r));
+    const route = state.editingRouteId
+      ? state.routes.find(r => r.id === state.editingRouteId && inRoute(r))
+      : state.routes?.find(r => state.visibleIds?.includes(r.id) && inRoute(r));
     const title = window.atlasPlaceCard.titleFor(p);
     const stop = route && route.stops.indexOf(p.id) + 1;
     const caption = route ? t(`第 ${stop} 站`, `Stop ${stop}`) + " · " + route.name : p.area || "";
@@ -285,10 +287,12 @@
       events = new AbortController();
       sizeObserver = new ResizeObserver(entries => {
         for (const entry of entries) {
+          if (entry.target === layer) { reflow(); continue; }
           const record = panels.get(entry.target.dataset.placeId);
           if (record) placeAt(record, record.x, record.y);
         }
       });
+      sizeObserver.observe(layer);
       window.addEventListener("resize",reflow,{signal:events.signal});
     },
     open(id) {

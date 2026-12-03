@@ -12,7 +12,7 @@
 
   function read() {
     let saved;
-    try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* Use defaults. */ }
+    try { saved = JSON.parse(window.atlasStorage.local.getItem(key)); } catch { /* Use defaults. */ }
     const labels = {...defaults.labels};
     for (const name of Object.keys(labels)) {
       if (typeof saved?.labels?.[name] === "boolean") labels[name] = saved.labels[name];
@@ -21,7 +21,7 @@
   }
 
   function save(prefs) {
-    try { localStorage.setItem(key, JSON.stringify(prefs)); return true; }
+    try { window.atlasStorage.local.setItem(key, JSON.stringify(prefs)); return true; }
     catch { return false; }
   }
 

@@ -9,7 +9,7 @@
     ? window.AINA_CONFIG.googleMapsBrowserKey.trim() : "";
   let apiKey = projectKey;
   if (!apiKey) {
-    try { apiKey = (sessionStorage.getItem(storageKey) || "").trim(); }
+    try { apiKey = (window.atlasStorage.session.getItem(storageKey) || "").trim(); }
     catch { /* The map and local cards also work without session storage. */ }
   }
   let sdkPromise, attempt = 0, authError, billingConfirmed = false;
@@ -18,7 +18,6 @@
   const placeIds = new Map();
   const installations = new WeakMap();
   const actionIcons = {
-    route: '<circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.4 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.5"/>',
     website: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c4 4 4 13 0 17-4-4-4-13 0-17Z"/>'
   };
   const previousAuthFailure = window.gm_authFailure;
@@ -240,7 +239,7 @@
       }
     }
     function addActions(widget) {
-      let route, website;
+      let website;
       function button(kind, handle) {
         const control = document.createElement("gmp-place-button");
         control.slot = "action-main";
@@ -264,16 +263,6 @@
       }
       record.refreshActions = () => {
         const next = record.actions;
-        if (typeof next?.onRoute === "function") {
-          route ??= button("route", current => {
-            if (!current?.routeDisabled) current?.onRoute?.();
-          });
-          label(route, next.routeLabel || t("加入路线", "Add to route"));
-          route.setAttribute("aria-disabled", String(Boolean(next.routeDisabled)));
-        } else if (route) {
-          route.remove();
-          route = undefined;
-        }
         if (typeof next?.onWebsite === "function") {
           if (!website) {
             website = button("website", current => current?.onWebsite?.());

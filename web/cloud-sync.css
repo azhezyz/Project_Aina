@@ -1,0 +1,20 @@
+#sync-dialog {
+  width: min(420px,calc(100vw - 32px)); max-height: 86dvh; overflow:auto;
+  padding: 24px; color:#24382f; background:#fff; border:1px solid #d5e0db;
+  border-radius:20px; box-shadow:0 20px 80px #10251f38; font:14px/1.6 system-ui,sans-serif;
+}
+#sync-dialog::backdrop { background:#11281e52; }
+#sync-dialog h2 { margin:0 0 16px; font-size:21px; }
+#sync-dialog strong { color:#22614d; }
+#sync-dialog p { color:#50645a; margin:6px 0 16px; }
+#sync-dialog button {
+  display:inline-block; border:1px solid #cddbd4; border-radius:10px; padding:9px 13px;
+  margin:0 6px 8px 0; color:#225943; background:#f3f8f5; font:600 13px/1.45 system-ui,sans-serif; cursor:pointer;
+}
+#sync-dialog .sync-close { float:right; margin:0; padding:6px 10px; }
+#sync-dialog button:disabled { opacity:.55; cursor:default; }
+#sync-dialog section { background:#faf4e8; border-radius:12px; padding:12px; margin-bottom:12px; }
+#sync-dialog section button:first-of-type { background:#205b44; color:#fff; }
+#sync-dialog .pc-dialog-buttons { margin-top:10px; padding-top:16px; border-top:1px solid #dee7e2; justify-content:start; flex-wrap:wrap; }
+#sync-dialog .pc-help:empty { display:none; }
+#sync-dialog button:hover { border-color:#40725e; }

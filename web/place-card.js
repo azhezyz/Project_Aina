@@ -57,7 +57,26 @@
     const actions = record.actions;
     button.hidden = typeof actions?.onRoute !== "function";
     button.disabled = Boolean(actions?.routeDisabled);
-    button.textContent = actions?.routeLabel || t("从这里规划", "Start a route here");
+    const label = actions?.routeLabel || t("从这里规划", "Start a route here");
+    if (button.textContent !== label) button.textContent = label;
+    record.favorite.hidden = !actions?.onFavorite;
+    record.favorite.textContent = actions?.favorite ? t("♥ 已收藏","♥ Saved") : t("♡ 收藏","♡ Save");
+    record.favorite.setAttribute("aria-pressed",String(!!actions?.favorite));
+  }
+  function routeButton(record) {
+    const route = el("button","pc-route");
+    route.type = "button";
+    route.addEventListener("click",()=>{
+      if (!record.actions?.routeDisabled) record.actions?.onRoute?.();
+    });
+    record.routeButton = route;
+    record.favorite = el("button","pc-favorite");
+    record.favorite.type = "button";
+    record.favorite.onclick = () => record.actions?.onFavorite?.();
+    updateLocalAction(record);
+    const buttons = document.createDocumentFragment();
+    buttons.append(route, record.favorite);
+    return buttons;
   }
   function localInfo(p,record) {
     const block = el("div","pc-local"), a = window.atlasPhotos[p.id];
@@ -69,14 +88,7 @@
     if (p.hours) facts.append(fact(t(p.icon === "coffee" ? "营业时间" : "开放时间", "Opening hours"),p.hours));
     if (p.address) facts.append(fact(t("地址", "Address"),p.address));
     const controls = el("div","pc-actions");
-    const route = el("button","pc-route");
-    route.type = "button";
-    route.addEventListener("click",()=>{
-      if (!record.actions?.routeDisabled) record.actions?.onRoute?.();
-    });
-    record.routeButton = route;
-    updateLocalAction(record);
-    controls.append(route);
+    if (!record.live) controls.append(routeButton(record));
     if (/^https?:\/\//i.test(p.url || "")) {
       const website = link(t("官网", "Website"),p.url,"pc-website");
       website.addEventListener("click",event=>{
@@ -124,7 +136,10 @@
     }
     const live = el("div","pc-live");
     record.live = live;
-    host.replaceChildren(live);
+    // Keep stop updates outside the provider widget so the details stay mounted.
+    const controls = el("div","pc-actions pc-route-bar");
+    controls.append(routeButton(record));
+    host.replaceChildren(controls,live);
     if (!compact && !windowTitle) {
       record.heading = el("h2","pc-sheet-title",title);
       record.heading.hidden = !title;
@@ -157,7 +172,9 @@
       item.style.display = project ? "none" : "";
     }
     const help = form.querySelector(".pc-help");
-    if (project) {
+    if (project && window.atlasStorage.cloud) {
+      help.textContent = t("地图和地点卡片使用网站配置的 Google 地图服务。", "The map and place cards use this site's Google Maps configuration.");
+    } else if (project) {
       help.replaceChildren(t("地图和地点卡片共用本机保存的浏览器密钥。要更换密钥，请在项目目录运行 ", "The map and place cards use a browser key stored on this computer. To replace it on Windows, open the project folder and run "),
         el("code", "", "py -3 server.py --set-key"), t("，然后刷新页面。", ", then refresh the page."));
     } else {
@@ -173,7 +190,7 @@
       else if (google.hasPlaceDenial()) status.textContent = t("Google 拒绝了地点请求。", "Google denied the place request.");
       else status.textContent = t("Google 底图暂时无法加载。", "The Google basemap could not load.");
       if (!google.appendBillingHelp(status)) status.append(t("请检查浏览器密钥、网站来源限制、API 启用状态和项目结算。", " Check the key, allowed website origins, enabled APIs and project billing."));
-    } else if (project) status.textContent = t("当前使用本地项目配置。", "Using the local project configuration.");
+    } else if (project) status.textContent = window.atlasStorage.cloud ? "" : t("当前使用本地项目配置。", "Using the local project configuration.");
     else if (source === "session") status.textContent = t("当前标签页已设置密钥。更换或断开会刷新本页。", "A browser key is set for this tab. Changing or disconnecting it reloads the page.");
     else status.textContent = t("当前使用随地图提供的地点资料。", "Using the place details included with the map.");
     $("current-referrer").textContent = /^https?:$/.test(location.protocol) ? location.origin+"/*" : t("请在在线版配置网站来源", "Set the allowed website origin when using the hosted app.");
@@ -187,9 +204,9 @@
     if (google.keySource() === "project") return;
     const previouslyConfigured = google.isConfigured();
     try {
-      if (value === sessionStorage.getItem(storageKey) && !google.hasAuthError()) { setup.close(); return; }
-      if (value) sessionStorage.setItem(storageKey,value);
-      else sessionStorage.removeItem(storageKey);
+      if (value === window.atlasStorage.session.getItem(storageKey) && !google.hasAuthError()) { setup.close(); return; }
+      if (value) window.atlasStorage.session.setItem(storageKey,value);
+      else window.atlasStorage.session.removeItem(storageKey);
     } catch {
       status.textContent = t("此浏览器未允许标签页存储。请在在线版或允许会话存储后重试。", "Session storage is unavailable. Allow it for this site, then try again.");
       return;

@@ -967,6 +967,7 @@
       else if(isDefault)fitView();
       else drawSoon();
     },
+    keepView: manualView,
     resetView,
     zoomBy(delta){zoomAt(Math.pow(1.4,delta));},
     focusPlace,

@@ -71,9 +71,8 @@
   min-height: 35px; padding-inline: 13px; border: 1px solid transparent; border-radius: 9px;
   font: 600 13px/1.25 var(--pc-sans); box-shadow: none;
 }
-.pc-live gmp-place-button[data-place-action="route"]::part(button) { color: white; background: var(--pc-accent); }
+.pc-host > .pc-route-bar { margin: 6px 16px 10px; }
 .pc-live gmp-place-button[data-place-action="website"]::part(button) { color: var(--pc-accent); background: #eff4ef; }
-.pc-live gmp-place-button[aria-disabled="true"]::part(button) { color: #526154; background: #ebefea; cursor: default; }
 .pc-live { background-color: #fff; }
 .pc-live .google-card-message { margin: 0; padding: 8px 0; color: #536761; font-size: 13px; }
 .google-card-retry { border: 0; border-radius: 8px; padding: 6px 9px; font-size: 13px; color: #17685c; background: #e7f1eb; }

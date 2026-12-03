@@ -1,0 +1,15 @@
+*
+!Dockerfile
+!requirements.txt
+!art_backend.py
+!cloud_app.py
+!cloud_sync.py
+!cloud_art.py
+!cloud_share.py
+!cloud_memories.py
+!web/
+!web/**
+web/local-config.js
+web/art-capture.html
+web/art-capture.js
+web/.*

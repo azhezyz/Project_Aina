@@ -3,6 +3,11 @@
 
   const {t} = window.atlasLocale;
   const paths = {
+    heart:'<path d="M12 21 3 12C-3 4 7 0 12 7 17 0 27 4 21 12Z"/>',
+    book:'<path d="M4 3h15v18H4zM8 3v18M11 9h5M11 13h4"/>',
+    share:'<circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 11 6-5M9 13l6 5"/>',
+    undo:'<path d="m9 4-6 6 6 6M3 10h11q7 0 7 9"/>',
+    redo:'<path d="m15 4 6 6-6 6M21 10H10q-7 0-7 9"/>',
     x: '<path d="m6 6 12 12M18 6 6 18"/>',
     next: '<path d="m9 5 7 7-7 7"/>',
     back: '<path d="m14 5-7 7 7 7"/>',
@@ -112,17 +117,29 @@
       '<div>' + button("route", editing.id, t("继续编辑", "Resume editing"), null, "ap-link ap-small") +
       button("exitPlanning", null, t("退出规划", "Exit planning"), null, "ap-outline ap-small") + '</div></div>';
   }
+  function historyTools() {
+    return button("undo",null,t("撤销","Undo"),"undo","ap-icon-btn ap-soft",null,{disabled:!window.atlasEditor.canUndo()}) +
+      button("redo",null,t("重做","Redo"),"redo","ap-icon-btn ap-soft",null,{disabled:!window.atlasEditor.canRedo()});
+  }
+  function libraryTools(routeId) {
+    return '<nav class="ae-tools">' +
+      button("favorites",null,t("收藏夹","Favorites"),"heart","ap-small ap-tinted") +
+      button("memories",routeId,t("旅行记忆","Memories"),"book","ap-small ap-tinted") +
+      (window.AINA_CONFIG?.cloudSyncEnabled ? button("share",routeId,routeId?t("共享路线","Share"):t("好友共享","Shared"),"share","ap-small ap-tinted") : "") + '</nav>';
+  }
   function routesView(s) {
     const cafes = s.places.filter(p => placeSymbol(p) === "cafe").slice(0,2);
     const nearby = cafes.map(p => '<button type="button" class="ap-nearby"'+attrs("place",p.id)+'><span class="ap-place-symbol">'+icon("cafe")+
       '</span><span class="ap-row-content"><strong>'+esc(primaryText(p))+'</strong><small>'+esc(categoryText(p))+'</small></span>'+icon("next")+'</button>').join("");
-    const title = header(t("我的路线", "My routes"), { count: s.routes.length, tools: button("newRoute",null,t("开始规划", "New route"),"plus","ap-primary") });
-    const layers = '<button type="button" class="ap-layer-entry"' + attrs("layers") + '>' + icon("layers") +
+    const title = header(t("我的路线", "My routes"), { count: s.routes.length, tools: historyTools() + button("newRoute",null,t("开始规划", "New route"),"plus","ap-primary") });
+    const layers = libraryTools() + '<button type="button" class="ap-layer-entry"' + attrs("layers") + '>' + icon("layers") +
       '<strong>' + t("地图图层", "Map layers") + '</strong><span>' + activeMapType(s).name + '</span>' + icon("next") + '</button>';
+    const sync = '<button type="button" class="ap-layer-entry" data-action="sync">' + icon("globe") +
+      '<strong>' + t("我的数据", "My data") + '</strong><span data-sync-status>' + esc(window.atlasSync.status()) + '</span>' + icon("next") + '</button>';
     const settings = '<footer class="ap-data-settings">' + (s.routes.length ? '<small>' + t("步行时间和距离为估算值。", "Walking times and distances are estimates.") + '</small>' : "") +
       button("googleSettings", null, t("连接 Google 地图", "Connect Google Maps"), "globe", "ap-small ap-link") + '</footer>';
-    if (!s.routes.length) return title + layers + '<p class="ap-empty">' + t("还没有保存的路线。", "No saved routes yet.") + '</p>' + settings;
-    return title + layers + planningStrip(s) + '<div class="ap-route-list">' +
+    if (!s.routes.length) return title + layers + sync + '<p class="ap-empty">' + t("还没有保存的路线。", "No saved routes yet.") + '</p>' + settings;
+    return title + layers + sync + planningStrip(s) + '<div class="ap-route-list">' +
       s.routes.map(route => routeRow(route, s)).join("") + '</div>' +
       (nearby ? '<div class="ap-section-heading"><h3>' + t("沿途地点", "Along the way") + '</h3>' + (list(s.pinnedIds).length ? button("compare",null,t("地点比较", "Compare places"),"compare","ap-link ap-small") : "") +
         '</div><div class="ap-nearby-list">'+nearby+'</div>' : "") + settings;
@@ -189,7 +206,7 @@
     }
     const street = body.querySelector('[data-action="streetView"]');
     const captureControl = body.querySelector("[data-capture-control]");
-    captureControl.hidden = !online || selected !== "roadmap" || s.streetView !== "closed";
+    captureControl.hidden = window.atlasStorage.cloud || !online || selected !== "roadmap" || s.streetView !== "closed";
     const captureButton = captureControl.querySelector("button");
     captureButton.disabled = !!s.capturingMap;
     captureButton.querySelector("span").textContent = s.capturingMap ? t("正在截图…","Capturing…") : t("截取当前视野","Capture view");
@@ -204,11 +221,15 @@
   }
   function cardActions(p, s, dispatch, onWebsite) {
     const editing = s.routes?.find(route => route.id === s.editingRouteId);
-    const routeDisabled = Boolean(editing?.stops.includes(p.id));
+    const placeId = p.id;
+    const stop = (editing?.stops.indexOf(placeId) ?? -1) + 1;
+    const routeDisabled = stop > 0;
     return {
-      routeLabel: routeDisabled ? t("已在当前路线", "Already on route") : editing ? t("加入当前路线", "Add to route") : t("从这里规划", "Start a route here"),
+      routeLabel: routeDisabled ? t("已加入 · 第 " + stop + " 站", "Added · Stop " + stop) : editing ? t("加入当前路线", "Add to route") : t("从这里规划", "Start a route here"),
       routeDisabled,
-      onRoute: () => dispatch("add", p.id),
+      favorite: s.favorites?.some(f => f.id === placeId),
+      onFavorite: () => dispatch("favorite",placeId),
+      onRoute: () => dispatch("add", placeId),
       onWebsite: validUrl(p.url) ? onWebsite : undefined
     };
   }
@@ -253,7 +274,7 @@
     const visible = includesId(s.visibleIds, r.id);
     const stops = r.stops.map((id, i) => {
       const p = lookup(s.places, id);
-      return '<li class="ap-stop"><span class="ap-stop-no">' + (i+1) + '</span><button class="ap-stop-place" type="button"' + attrs("place", id) + '>' + esc(primaryText(p)) + '</button><div class="ap-stop-tools">' +
+      return '<li class="ap-stop"><span class="ae-grip" title="' + t("拖动调整顺序","Drag to reorder") + '" data-index="' + i + '" aria-hidden="true">⠿</span><span class="ap-stop-no">' + (i+1) + '</span><button class="ap-stop-place" type="button"' + attrs("place", id) + '>' + esc(primaryText(p)) + '</button><div class="ap-stop-tools">' +
         (p?.dynamic ? p.label || p.providerName ? button("labelStop", p.id, t(`修改「${primaryText(p)}」的备注名`, `Edit nickname for ${primaryText(p)}`), "edit", "ap-icon-btn") :
           button("labelStop", p.id, t("为此站命名", "Name this stop"), "edit", "ap-small ap-link") : "") +
         button("moveUp", r.id, t(`上移${primaryText(p)}`, `Move ${primaryText(p)} up`), "up", "ap-icon-btn", i, { disabled: i===0 }) +
@@ -264,14 +285,14 @@
     const status = r.status === "draft" ? t("草稿", "Draft") : t("已完成", "Complete");
     const actions = '<div class="ap-actions ap-editor-actions">' +
       button("findStop", null, t("搜索加站", "Find a stop"), "search", "ap-tinted") +
-      button("artMap", r.id, t("地图截图与艺术地图", "Map screenshot & art"), "map", "ap-outline", null, {disabled: !r.stops.length}) +
+      button("artMap", r.id, window.atlasStorage.cloud ? t("路线海报与艺术地图", "Route poster & art") : t("地图截图与艺术地图", "Map screenshot & art"), "map", "ap-outline", null, {disabled: !r.stops.length}) +
       button("exitPlanning", null, t("退出规划", "Exit planning"), null, "ap-outline") +
       button("finishPlanning", null, t("完成路线", "Finish route"), "check", "ap-primary", null, {disabled: !enoughStops}) + '</div>';
-    return header(r.name, {back:"routes", subtitle:status + t(" · 步行路线", " · Walking route"), tools:button("deleteRoute", r.id, t("删除路线", "Delete route"), "trash", "ap-small ap-danger")}) +
-      '<div class="ap-route-detail" style="--ap-route:' + getColor(r.color) + '">' + actions +
+    return header(r.name, {back:"routes", subtitle:status + t(" · 步行路线", " · Walking route"), tools:historyTools() + button("deleteRoute", r.id, t("删除路线", "Delete route"), "trash", "ap-icon-btn ap-danger")}) +
+      '<div class="ap-route-detail" style="--ap-route:' + getColor(r.color) + '">' + libraryTools(r.id) + actions +
       (!enoughStops ? '<p class="ap-edit-hint">' + (r.stops.length ? t("起点已加入，再加一站即可查看步行路线。", "Starting point set. Add another stop to see walking directions.") : t("点地图上的地点或搜索加站，选择路线起点。", "Choose your starting point on the map or search for a stop.")) + '</p>' : '') +
       '<div class="ap-stop-heading"><strong>' + t("路线站点", "Stops") + '</strong><span class="ap-detail-metrics ap-metrics">' + icon("walk") + metrics(r) + '</span></div>' +
-      '<ol class="ap-stops">' + stops + '</ol>' + walkingStatus(r) + '<div class="ap-actions ap-route-options">' +
+      '<ol class="ap-stops" data-empty="' + t("拖入地点卡片，或点卡片上的加站按钮","Drop a place card here or add it from its card") + '">' + stops + '</ol>' + walkingStatus(r) + '<div class="ap-actions ap-route-options">' +
       button("toggle", r.id, visible ? t("地图上已显示", "Shown on map") : t("在地图上显示", "Show on map"), visible ? "eye" : "eyeoff", "ap-small ap-link", null, {pressed: visible}) +
       button("rename", r.id, t("重命名", "Rename"), "edit", "ap-small ap-link") + button("duplicate", r.id, t("复制", "Duplicate"), "copy", "ap-small ap-link") + '</div></div>';
   }
@@ -304,7 +325,8 @@
   function render(body, state, actions) {
     if (!body) return;
     const s = {...state, places:list(state.places), routes:list(state.routes)};
-    const routesScroll = s.view === "routes" && body.querySelector(".ap-view-routes") ? body.scrollTop : null;
+    const sameRoutePanel = (s.view === "routes" || s.view === "route") && body.querySelector(".ap-view-" + s.view);
+    const routesScroll = sameRoutePanel ? body.scrollTop : null;
     const page = views[s.view] || routesView;
     const sameWeb = s.view === "web" ? String(s.selectedId) + "|" + (lookup(s.places, s.selectedId)?.url || "") : null;
     const placeHost = body.querySelector(".ap-view-place > [data-place-info]");
