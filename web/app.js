@@ -5,6 +5,7 @@
   const presets = new Map(initialRoutes.map(route => [route.id, route]));
   const copySuffix = " · 副本";
   const translatedCopySuffix = t(copySuffix, " · Copy");
+  const planning = window.atlasPlanning;
   const catalog = window.atlasSavedPlaces, byId = catalog.byId;
   const sheet = window.atlasSheet, map = window.atlasMap, panels = window.atlasPanels, windows = window.atlasWindows;
   const query = $("query"), body = $("sheet-body");
@@ -44,6 +45,7 @@
   const state = {
     places, routes, activeRouteId: draftId ?? (ids.has(restored?.activeRouteId) ? restored.activeRouteId : routes[0]?.id ?? null),
     visibleIds: initialVisible, editingRouteId: draftId,
+    journeys: planning.journeys(restored?.journeys,routes,byId),
     favorites: window.atlasFavorites.clean(restored?.favorites),
     pinnedIds: Array.isArray(restored?.pinnedIds) ? [...new Set(restored.pinnedIds.filter(id => byId.has(id)))].slice(0, 2) : [],
     view: "routes", selectedId: null, webBack: "place",
@@ -157,10 +159,11 @@
 
   function snapshotTrip() {
     const {routes, activeRouteId, visibleIds, pinnedIds} = state;
-    const savedPlaces = catalog.snapshot(routes, [...pinnedIds,...state.favorites.map(f=>f.id)]);
+    const journeys = state.journeys;
+    const savedPlaces = catalog.snapshot(routes, [...pinnedIds,...state.favorites.map(f=>f.id),...journeys.flatMap(j=>j.unassigned)]);
     // Keep provider display names out of persisted route titles.
     const savedRoutes = routes.map(({minutes, km, zh, en, ...r}) => ({...r, name: r.defaultName || fixedTitle(r,false)}));
-    return {schemaVersion:5, routes:savedRoutes, activeRouteId, visibleIds, pinnedIds, savedPlaces, favorites:state.favorites};
+    return {schemaVersion:5, journeys, routes:savedRoutes, activeRouteId, visibleIds, pinnedIds, savedPlaces, favorites:state.favorites};
   }
   function syncData() {
     const trip = snapshotTrip();
@@ -174,6 +177,7 @@
     state.favorites = favorites.clean(trip.favorites);
     catalog.recoverReferences(trip.routes, trip.pinnedIds);
     state.routes = trip.routes.map(r => ({...r, stops:[...r.stops]}));
+    state.journeys = planning.journeys(trip.journeys,state.routes,byId);
     state.visibleIds = [...trip.visibleIds];
     state.pinnedIds = [...trip.pinnedIds];
     if (!state.routes.some(r => r.id === state.editingRouteId)) {
@@ -320,7 +324,7 @@
     map.setState(mapState());
     const affected = state.routes.filter(r => r.stops.includes(place.id));
     affected.forEach(updateEstimate);
-    if (affected.length || state.pinnedIds.includes(place.id)) save();
+    if (affected.length || state.pinnedIds.includes(place.id) || state.journeys.some(j=>j.unassigned.includes(place.id))) save();
   }
   function googlePlace(data, fromPlaces = false) {
     const place = catalog.register(data, {fromPlaces});
@@ -369,6 +373,7 @@
     if (index < 0) return;
     editor.checkpoint();
     state.routes.splice(index, 1);
+    for (const j of state.journeys) j.days = j.days.filter(id=>id!==route.id);
     state.visibleIds = state.visibleIds.filter(id => id !== route.id);
     if (state.activeRouteId === route.id) {
       state.activeRouteId = state.visibleIds[0] ?? state.routes[0]?.id ?? null;
@@ -483,6 +488,9 @@
       case "redo": editor.restore(true); break;
       case "favorite": favorites.edit(value); break;
       case "favorites": favorites.open(); break;
+      case "journeys": window.atlasJourneys.open(value); break;
+      case "timeline": planRoute(value,false); break;
+      case "optimize": planRoute(value,true); break;
       case "share": window.atlasShare.open(value); break;
       case "memories": window.atlasMemories.open(value); break;
       case "sync": window.atlasSync.open(); break;
@@ -542,7 +550,7 @@
         editor.checkpoint();
         const id = crypto.randomUUID();
         const origin = route.nameOrigin || {text:route.name};
-        const copy = { ...route, id, name: route.name + translatedCopySuffix, stops: [...route.stops], status: "draft",
+        const copy = { ...structuredClone(route), id, name: route.name + translatedCopySuffix, stops: [...route.stops], status: "draft",
           nameOrigin: route.defaultName ? undefined : {...origin, copies:(origin.copies || 0) + 1},
           defaultName: route.defaultName ? route.defaultName + copySuffix : undefined,
           color: palette[(state.routes.length - initialRoutes.length + palette.length) % palette.length] };
@@ -603,10 +611,43 @@
     }
   }
 
+  function planRoute(id,optimize) {
+    const route=state.routes.find(r=>r.id===id);
+    if(!route)return;
+    const stops=route.stops.slice();
+    for (const stop of stops) {
+      const place=byId.get(stop);
+      if (place?.dynamic && !Number.isFinite(place.lat)) requestName(place);
+    }
+    const date=planning.dayFor(state.journeys,id)?.date || "";
+    const tool=optimize ? window.atlasOptimizer : window.atlasTimeline;
+    tool.open(route,{date,notify,apply:value=>{
+      if (!state.routes.includes(route) || JSON.stringify(stops)!==JSON.stringify(route.stops)) {
+        notify(t("路线已变化，请重新打开","Route changed. Reopen the planner.")); return false;
+      }
+      if(optimize) {
+        if (!Array.isArray(value) || JSON.stringify([...value].sort())!==JSON.stringify([...stops].sort()))return false;
+        if (value.every((s,i)=>s===stops[i]))return true;
+        editor.checkpoint();
+        route.stops=[...value]; route.status="draft";
+      } else {
+        const schedule=planning.schedule(value,stops);
+        if (!schedule)return false;
+        editor.checkpoint();
+        route.schedule=schedule;
+      }
+      commitEdit();
+      window.atlasJourneys.refresh();
+      return true;
+    }});
+  }
   function commitEdit() {
     if (!state.editingRouteId && state.view==="route") state.view="routes";
     map.keepView();
-    state.routes.forEach(updateEstimate);
+    for (const r of state.routes) {
+      if (r.schedule) r.schedule=planning.schedule(r.schedule,r.stops);
+      updateEstimate(r);
+    }
     save(); render();
   }
   editor.start({state,body,commit:commitEdit,dismiss:dismissDelete,notify,
@@ -718,11 +759,34 @@
   const untouched = routes.length === initialRoutes.length && routes.every((r,i) =>
     r.id === initialRoutes[i].id && r.nameOrigin?.preset === r.id && r.status === "complete" &&
     JSON.stringify(r.stops) === JSON.stringify(initialRoutes[i].stops)) &&
-    !state.favorites.length && !state.pinnedIds.length && state.visibleIds.length === routes.length &&
+    !state.journeys.length && !routes.some(r=>r.schedule) && !state.favorites.length && !state.pinnedIds.length && state.visibleIds.length === routes.length &&
     JSON.stringify(state.appearance) === JSON.stringify(window.atlasLayerPrefs.defaults);
   window.atlasSync.start({read:syncData, apply:applyData, untouched,
     busy:() => editor.busy() || state.view === "name" || Boolean(document.querySelector("dialog[open]:not(#sync-dialog)"))});
   if (window.AINA_CONFIG?.cloudSyncEnabled) window.atlasShare.start({read:syncData,apply:applyData,preview:previewTrip,notify});
+  window.atlasJourneys.start({
+    read:()=>structuredClone({routes:state.routes,journeys:state.journeys,favorites:state.favorites,visibleIds:state.visibleIds}),
+    commit:next=>{
+      editor.checkpoint();
+      state.routes=structuredClone(next.routes);
+      state.journeys=planning.journeys(next.journeys,state.routes,byId);
+      state.visibleIds=[...next.visibleIds];
+      if(!state.routes.some(r=>r.id===state.activeRouteId)) state.activeRouteId=state.routes[0]?.id ?? null;
+      if(!state.routes.some(r=>r.id===state.editingRouteId)) state.editingRouteId=null;
+      commitEdit(); locateVisibleStops();
+    },
+    edit:openRoute,
+    show:ids=>{
+      const selected=ids.filter(id=>state.routes.some(r=>r.id===id));
+      if(!selected.length)return;
+      state.visibleIds=selected;
+      if(!selected.includes(state.editingRouteId)) state.editingRouteId=null;
+      state.activeRouteId=state.editingRouteId || selected[0];
+      sheet.setLevel("closed"); save(); render(); locateVisibleStops();
+      if(selected.length===1) map.focusRoute(selected[0]); else map.resetView();
+    },
+    timeline:id=>planRoute(id,false),optimize:id=>planRoute(id,true),notify
+  });
   window.atlasMemories.start({routes:()=>state.routes,focus:id=>{
     const r=state.routes.find(r=>r.id===id); if (r) previewTrip(r);
   },art:id=>act("artMap",id),preview:previewTrip,notify});

@@ -3,6 +3,9 @@
 
   const {t} = window.atlasLocale;
   const paths = {
+    calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h3m3 0h2"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+    optimize:'<path d="M3 18h3c6 0 6-12 12-12h3m-4-4 4 4-4 4M3 6h3c2 0 3 1 4 3m4 6c1 2 2 3 4 3h3m-4-4 4 4-4 4"/>',
     heart:'<path d="M12 21 3 12C-3 4 7 0 12 7 17 0 27 4 21 12Z"/>',
     book:'<path d="M4 3h15v18H4zM8 3v18M11 9h5M11 13h4"/>',
     share:'<circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 11 6-5M9 13l6 5"/>',
@@ -102,10 +105,12 @@
   function routeRow(route, s) {
     const visible = includesId(s.visibleIds, route.id);
     const editing = route.id === s.editingRouteId;
+    const day=window.atlasPlanning.dayFor(s.journeys,route.id);
+    const dayTag=day ? "Day "+(day.index+1)+" · " : "";
     const status = route.status === "draft" ? t("草稿", "Draft") : t("已完成", "Complete");
     return '<div class="ap-route-row" style="--ap-route:' + getColor(route.color) + '"><button type="button" class="ap-route-target"' + attrs("selectRoute", route.id) +
       '><span class="ap-route-symbol">' + icon("route") + '</span><span class="ap-row-content"><strong' +
-      (route.defaultName ? ' data-name-route-id="' + esc(route.id) + '"' : '') + '>' + esc(route.name) +
+      (route.defaultName ? ' data-name-route-id="' + esc(route.id) + '"' : '') + '>' + dayTag + esc(route.name) +
       '</strong><small class="ap-metrics">' + (editing ? t("编辑中", "Editing") : status) + '<i>·</i>' + metrics(route) + '</small></span></button>' +
       button("toggle", route.id, visible ? t("隐藏这条路线", "Hide this route") : t("在地图上显示这条路线", "Show this route on the map"), visible ? "eye" : "eyeoff", "ap-icon-btn " + (visible ? "ap-ink" : "ap-muted"), null, { pressed: visible }) +
       button("deleteRoute", route.id, t(`删除路线「${route.name}」`, `Delete route “${route.name}”`), "trash", "ap-icon-btn ap-danger") + '</div>';
@@ -127,12 +132,25 @@
       button("memories",routeId,t("旅行记忆","Memories"),"book","ap-small ap-tinted") +
       (window.AINA_CONFIG?.cloudSyncEnabled ? button("share",routeId,routeId?t("共享路线","Share"):t("好友共享","Shared"),"share","ap-small ap-tinted") : "") + '</nav>';
   }
+  function journeyEntry(s, route) {
+    const current=route && window.atlasPlanning.dayFor(s.journeys,route.id);
+    const title=current ? current.journey.name : t("多日行程","Multi-day trips");
+    const hint=current ? "Day "+(current.index+1)+(current.date ? " · "+current.date.slice(5) : "") :
+      s.journeys.length ? s.journeys.length+t(" 个行程",s.journeys.length===1?" trip":" trips") : t("安排每天的路线","Plan your days");
+    return '<button type="button" class="aj-entry"'+attrs("journeys",current?.journey.id)+'>'+
+      icon("calendar")+'<strong>'+esc(title)+'</strong><span>'+esc(hint)+'</span>'+icon("next")+'</button>';
+  }
+  function routeTools(r) {
+    const summary=r.schedule ? window.atlasTimeline.summary(r) : "";
+    return '<div class="aj-tools">'+button("timeline",r.id,t("时间轴","Timeline")+(summary?" · "+summary:""),"clock","ap-small ap-tinted",null,{disabled:!r.stops.length})+
+      button("optimize",r.id,t("智能优化","Optimize"),"optimize","ap-small ap-tinted",null,{disabled:r.stops.length<3})+'</div>';
+  }
   function routesView(s) {
     const cafes = s.places.filter(p => placeSymbol(p) === "cafe").slice(0,2);
     const nearby = cafes.map(p => '<button type="button" class="ap-nearby"'+attrs("place",p.id)+'><span class="ap-place-symbol">'+icon("cafe")+
       '</span><span class="ap-row-content"><strong>'+esc(primaryText(p))+'</strong><small>'+esc(categoryText(p))+'</small></span>'+icon("next")+'</button>').join("");
     const title = header(t("我的路线", "My routes"), { count: s.routes.length, tools: historyTools() + button("newRoute",null,t("开始规划", "New route"),"plus","ap-primary") });
-    const layers = libraryTools() + '<button type="button" class="ap-layer-entry"' + attrs("layers") + '>' + icon("layers") +
+    const layers = journeyEntry(s) + libraryTools() + '<button type="button" class="ap-layer-entry"' + attrs("layers") + '>' + icon("layers") +
       '<strong>' + t("地图图层", "Map layers") + '</strong><span>' + activeMapType(s).name + '</span>' + icon("next") + '</button>';
     const sync = '<button type="button" class="ap-layer-entry" data-action="sync">' + icon("globe") +
       '<strong>' + t("我的数据", "My data") + '</strong><span data-sync-status>' + esc(window.atlasSync.status()) + '</span>' + icon("next") + '</button>';
@@ -289,12 +307,12 @@
       button("exitPlanning", null, t("退出规划", "Exit planning"), null, "ap-outline") +
       button("finishPlanning", null, t("完成路线", "Finish route"), "check", "ap-primary", null, {disabled: !enoughStops}) + '</div>';
     return header(r.name, {back:"routes", subtitle:status + t(" · 步行路线", " · Walking route"), tools:historyTools() + button("deleteRoute", r.id, t("删除路线", "Delete route"), "trash", "ap-icon-btn ap-danger")}) +
-      '<div class="ap-route-detail" style="--ap-route:' + getColor(r.color) + '">' + libraryTools(r.id) + actions +
+      '<div class="ap-route-detail" style="--ap-route:' + getColor(r.color) + '">' + journeyEntry(s,r) + routeTools(r) + actions +
       (!enoughStops ? '<p class="ap-edit-hint">' + (r.stops.length ? t("起点已加入，再加一站即可查看步行路线。", "Starting point set. Add another stop to see walking directions.") : t("点地图上的地点或搜索加站，选择路线起点。", "Choose your starting point on the map or search for a stop.")) + '</p>' : '') +
       '<div class="ap-stop-heading"><strong>' + t("路线站点", "Stops") + '</strong><span class="ap-detail-metrics ap-metrics">' + icon("walk") + metrics(r) + '</span></div>' +
       '<ol class="ap-stops" data-empty="' + t("拖入地点卡片，或点卡片上的加站按钮","Drop a place card here or add it from its card") + '">' + stops + '</ol>' + walkingStatus(r) + '<div class="ap-actions ap-route-options">' +
       button("toggle", r.id, visible ? t("地图上已显示", "Shown on map") : t("在地图上显示", "Show on map"), visible ? "eye" : "eyeoff", "ap-small ap-link", null, {pressed: visible}) +
-      button("rename", r.id, t("重命名", "Rename"), "edit", "ap-small ap-link") + button("duplicate", r.id, t("复制", "Duplicate"), "copy", "ap-small ap-link") + '</div></div>';
+      button("rename", r.id, t("重命名", "Rename"), "edit", "ap-small ap-link") + button("duplicate", r.id, t("复制", "Duplicate"), "copy", "ap-small ap-link") + '</div>' + libraryTools(r.id) + '</div>';
   }
   function webView(s) {
     const p = lookup(s.places, s.selectedId), url = validUrl(p?.url);

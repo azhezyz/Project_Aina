@@ -4,8 +4,8 @@
   const past=[],future=[];
   let model,drag,frame,droppedPointer;
   function snapshot() {
-    const {routes,visibleIds,activeRouteId,editingRouteId}=model.state;
-    return structuredClone({routes,visibleIds,activeRouteId,editingRouteId});
+    const {routes,journeys,visibleIds,activeRouteId,editingRouteId}=model.state;
+    return structuredClone({routes,journeys,visibleIds,activeRouteId,editingRouteId});
   }
   function checkpoint() {
     past.push(snapshot()); if(past.length>50)past.shift();

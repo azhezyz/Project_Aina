@@ -138,6 +138,7 @@ def update_stops(workspace, route, stops):
         abort(400)
     trip = workspace["data"]["trip"]
     route["stops"] = stops
+    cloud_sync.trim_schedule(route)
     route["status"] = "draft"
     existing = {p["placeId"] for p in trip["savedPlaces"]}
     for key in stops:

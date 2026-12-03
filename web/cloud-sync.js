@@ -11,6 +11,7 @@
   // Object order varies across Flask, local storage and the two language versions.
   function signature(data) {
     const trip = {...data.trip};
+    if (!trip.journeys?.length) delete trip.journeys;
     if (!trip.favorites?.length) delete trip.favorites;
     delete trip.activeRouteId; // Selecting a route isn't an edit.
     trip.savedPlaces = [...trip.savedPlaces].sort((a,b) => a.placeId < b.placeId ? -1 : a.placeId > b.placeId ? 1 : 0);

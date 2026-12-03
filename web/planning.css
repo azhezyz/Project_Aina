@@ -1,0 +1,19 @@
+.atlas-panels .aj-entry {
+  width:100%; display:flex; align-items:center; gap:10px; text-align:left; padding:13px 14px; margin:0 0 10px;
+  border:1px solid #cbded4; border-radius:14px; background:linear-gradient(105deg,#edf7f0,#f6f9f4); color:#204e42;
+}
+.aj-entry strong { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.aj-entry > span { font-size:12px; margin-left:auto; color:#496859; white-space:nowrap; }
+.aj-entry .ap-icon { flex:none; }
+.aj-entry:hover { background:#e1f0e9; }
+.aj-tools { display:flex; gap:7px; margin-bottom:12px; }
+.aj-tools .ap-btn { flex:1 1 auto; min-width:0; }
+.ap-view-route .ae-tools { margin-top:12px; }
+.ap-view-route .ap-editor-actions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.45fr); }
+.ap-view-route .ap-editor-actions > .ap-btn { width:100%; margin:0; padding-inline:6px; font-size:13px; }
+.ap-view-route .ap-editor-actions > .ap-btn > span { white-space:normal; }
+@media (max-width:420px) {
+  .aj-tools .ap-btn.ap-small { padding:7px 6px; font-size:12px; }
+  .aj-tools .ap-btn .ap-icon { width:15px; height:15px; }
+  .ap-view-route .ap-editor-actions > .ap-btn { font-size:12px; }
+}

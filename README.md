@@ -16,6 +16,17 @@ You're walking from Yasaka Shrine to Kiyomizu-dera. There's a coffee shop near N
 
 Two walks come with the atlas. **Higashiyama Highlights** follows Yasaka Shrine → Ninenzaka → Kiyomizu-dera. **Gion Backstreets** takes you from Hanamikoji through Kennin-ji to % Arabica Kyoto Higashiyama. Show both walks together or hide either one.
 
+## Plan a multi-day trip
+
+1. Open **My routes → Multi-day trips**. Give the trip a name and optionally a local start date. Start with blank days or set the count to zero and select **Use existing route**. Each day points to one editable route.
+2. Drag a stop to another day or use **Move** on a phone. Its planned stay and manually entered opening hours move with it. Keep undecided stops in the unscheduled list. Removing a day from the trip keeps its route in My routes.
+3. Open **Timeline** to set departure and visit lengths. Defaults are 09:00 and 60 minutes per visit. The timeline marks overnight arrivals and warns about visits outside known hours. Manual hours override regular hours from an already loaded Google place card. Verify holidays separately.
+4. With three or more stops, choose **Optimize**. Compare the original order, shorter distance and fewer reversals. Lock any position, review the two diagrams and apply a proposal. Undo and redo work during the current session.
+
+The optimizer uses available walking data, including the bundled Kyoto graph. If any pair lacks walking data or the route has over 32 stops, all options use straight-line estimates. The solver searches exactly through nine stops and uses a bounded heuristic for larger routes. A reversal is a change in direction of at least 120° between successive legs. The optimizer compares walking geometry only. Check timing and opening hours again after applying a different order.
+
+**Storage and sharing.** Local mode uses this browser. The private Cloud Run edition uses Google IAP and Firestore for account-scoped sync. Invitations grant access to one route. Travel dates, schedules, personal notes, photos and favorites remain private. Use **My data** to export or merge a travel plan. Keep backups private.
+
 ## Make a Kyoto route poster
 
 Each print shows the same view of **Higashiyama Highlights**. Aina draws the walking line and numbered stops over each illustration. Open any print at full size to see the street detail.
@@ -28,7 +39,7 @@ Map data for all three prints © [OpenStreetMap contributors](https://www.openst
 
 Open a saved walk and choose **Map screenshot & art**.
 
-- **Route poster** draws the walking line, stop numbers and names on the map. Edit the title and route color locally, then choose **Download route poster** for a 1024 × 1280 PNG.
+- **Route poster** draws the walking line, stop numbers and names on the map. Combine routes, edit the title and colors, and export a PNG in seven formats including phone wallpaper, desktop wallpaper, A4 and A3. The art editor offers eleven illustration styles.
 - **Generate art print** sends the basemap and a transparent route guide to OpenAI to illustrate the walk in your chosen style. Only generation uses the image model, and each request may incur a charge. Switch between **Route poster** and **Art print** to compare them, then download either as a PNG.
 - **Download Google Maps screenshot** is available on computers licensed and configured for internal Kyoto previews. It saves the original road map PNG with its attribution, framed around your stops. Shops and landmarks selected on the map or in search can frame the shot even when walking directions are unavailable. For a map of the area currently on screen, use **Map layers → Standard → Capture view**. The screenshot follows your label settings.
 
@@ -102,6 +113,15 @@ Set the visibility of shops and restaurants, attractions and parks, public trans
 | Tuck the panel away | Press <kbd>Esc</kbd> or drag the handle down |
 
 </details>
+
+## Run the planning tests
+
+Use Node.js 22 or later and a Python environment with the packages in `requirements.txt`. The tests use local data and require no API keys.
+
+```sh
+node --test tests/*.test.cjs
+python -m unittest discover -s tests
+```
 
 ## Maps and photography
 
