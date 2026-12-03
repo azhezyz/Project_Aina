@@ -72,7 +72,7 @@
     return {schemaVersion:5,routes,savedPlaces,activeRouteId,visibleIds,pinnedIds,favorites,journeys};
   }
 
-  function merge(local, incoming) {
+  function merge(local, incoming, {sameAccount=false}={}) {
     const trip = clean(local?.trip), other = clean(incoming?.trip);
     const ids = new Set(trip.routes.map(r => r.id)), names = new Set(trip.routes.map(r => r.name));
     const signature = r => JSON.stringify([r.name.replace(/ \((?:导入|Imported) \d+\)$/,""), r.stops, r.color.toLowerCase(), r.status,r.schedule]);
@@ -148,6 +148,9 @@
       }
       numbers.add(p.number);
       trip.savedPlaces.push(p);
+    }
+    if (local.trip.travelProgress || (sameAccount && incoming.trip.travelProgress)) {
+      trip.travelProgress = window.AinaProgress.merge(local.trip,sameAccount ? incoming.trip : null,mapped,trip.routes);
     }
     const data = {trip, preferences:local.preferences ?? null};
     encode(data);

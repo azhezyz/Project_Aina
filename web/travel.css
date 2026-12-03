@@ -1,0 +1,42 @@
+.atlas-panels .ap-btn.at-start { width:100%; margin:0 0 9px; min-height:43px; }
+#atlas.at-travel :is(#search,#sheet,#place-windows,#editing-chip,#delete-feedback,.aw-layer) { display:none; }
+.at-travel .credit { top:max(93px,calc(env(safe-area-inset-top) + 86px)); bottom:auto; right:12px; max-width:calc(100% - 24px); flex-wrap:wrap; justify-content:end; }
+.at-header,.at-panel {
+  position:absolute; left:50%; transform:translateX(-50%); width:min(460px,calc(100% - 24px));
+  color:#163f36; background:#fff; border:1px solid #dbe6de; box-shadow:0 6px 25px #1a382827;
+  border-radius:21px; z-index:38; font:14px/1.4 system-ui,sans-serif;
+}
+.at-header,.at-line,.at-row { display:flex; gap:8px; align-items:center; }
+.at-header { top:max(10px,env(safe-area-inset-top)); padding:11px 13px 11px 17px; gap:16px; }
+.at-header > div,.at-row strong { min-width:0; flex:1; }
+.at-header strong,.at-header small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.at-header small,.at-panel small,.at-row small { font-size:12px; color:#507063; }
+.at-header progress { display:block; appearance:none; width:100%; height:5px; margin-top:7px; border:0; border-radius:6px; overflow:hidden; background:#e4eee9; accent-color:#188267; }
+.at-header progress::-webkit-progress-bar { background:#e4eee9; }
+.at-header progress::-webkit-progress-value { background:#188267; }
+.at-header progress::-moz-progress-bar { background:#188267; }
+.at-panel { bottom:calc(12px + var(--atlas-attribution-space,env(safe-area-inset-bottom,0px))); padding:9px 15px 15px; max-height:58dvh; overflow:auto; }
+.at-header button,.at-panel :is(button,a) {
+  font-weight:650; color:#225f51; border:0; border-radius:13px; background:#edf5ef;
+  padding:9px 12px; min-height:40px; text-decoration:none; font-size:14px; flex:none;
+}
+.at-line { justify-content:space-between; }
+.at-line strong { font-size:12px; color:#407364; }
+.at-line small { flex:1; overflow-wrap:anywhere; }
+.at-panel .at-line button { font-size:13px; background:transparent; padding:8px 2px 8px 6px; }
+.at-panel .at-target { text-align:left; background:none; color:#163f36; font-size:22px; line-height:1.25; padding:2px 0; overflow-wrap:anywhere; min-height:32px; }
+.at-panel .at-target:disabled { cursor:default; font-size:17px; }
+.at-actions:not([hidden]) { display:grid; grid-template-columns:1.5fr 1.15fr 1fr; gap:8px; margin-top:7px; }
+.at-actions :is(button,a) { display:grid; place-items:center; text-align:center; padding:9px 4px; min-height:48px; }
+.at-actions a { background:#176354; color:white; }
+.at-actions a:not([href]) { background:#657970; }
+.at-actions button:last-child { color:#50615c; background:#f3f4f2; }
+.at-row { padding:10px 0; border-bottom:1px solid #e1ebe6; }
+.at-row strong { overflow-wrap:anywhere; }
+.at-row span { color:#507063; }
+.at-list .at-reset { margin-top:16px; color:#963e2d; }
+@media (max-height:475px) {
+  .at-travel .credit { top:4px; right:8px; max-width:44%; }
+  .at-header,.at-panel { width:48%; left:8px; transform:none; }
+  .at-panel { max-height:calc(100dvh - 110px - var(--atlas-attribution-space,0px)); }
+}

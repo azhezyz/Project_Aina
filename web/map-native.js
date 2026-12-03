@@ -14,6 +14,11 @@
         this.rows = new Map();
         this.host = document.createElement("div");
         this.host.className = "aina-map-labels";
+        this.dot = document.createElement("div");
+        this.dot.setAttribute("aria-hidden", "true");
+        this.dot.style.cssText = "position:absolute;pointer-events:none;z-index:100;border-radius:50%;background:#2073f2;border:3px solid white;width:18px;height:18px;box-sizing:border-box";
+        this.dot.hidden = true;
+        this.host.append(this.dot);
       }
       onAdd() {
         this.getPanes().overlayMouseTarget.append(this.host);
@@ -23,6 +28,7 @@
       draw() {
         const projection = this.getProjection();
         if (!projection || !this.host.isConnected) return;
+        this.drawUser(projection);
         const viewportWidth=map.getDiv?.().clientWidth || 0;
         for (const {anchor, button, position, side, labelWidth} of this.rows.values()) {
           const point = projection.fromLatLngToDivPixel(position);
@@ -37,6 +43,16 @@
             if(button.dataset.side!==direction)button.dataset.side=direction;
           }
         }
+      }
+      drawUser(projection) {
+        const p = this.position;
+        const point = p && projection?.fromLatLngToDivPixel({lat:p.lat, lng:p.lng});
+        this.dot.hidden = !point;
+        if (!point) return;
+        const metersPerPixel = 40075016.686 * Math.cos(p.lat*Math.PI/180) / (256 * 2**map.getZoom());
+        const radius = Math.min(4096, Math.max(0,p.accuracy / metersPerPixel - 9));
+        this.dot.style.transform = `translate3d(${point.x-9}px,${point.y-9}px,0)`;
+        this.dot.style.boxShadow = `0 0 0 ${radius}px rgba(32,115,242,.13),0 1px 4px #2245`;
       }
       update(items) {
         const keep = new Set();
@@ -198,7 +214,11 @@
       for(const row of lines.values()) {row.listener.remove();row.line.setMap(null);}
       lines.clear();labels.setMap(null);labels.rows.clear();
     }
-    return {update,dispose};
+    function setUserPosition(point) {
+      labels.position = point;
+      if (labels.host.isConnected) labels.drawUser(labels.getProjection());
+    }
+    return {update,dispose,setUserPosition};
   }
   window.atlasNativeMap={connect};
 })();

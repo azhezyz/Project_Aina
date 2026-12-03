@@ -3,6 +3,8 @@
 
   const {t} = window.atlasLocale;
   const paths = {
+    travel:'<path d="m3 10 18-7-7 18-3-8z"/>',
+    install:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
     calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h3m3 0h2"/>',
     clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
     optimize:'<path d="M3 18h3c6 0 6-12 12-12h3m-4-4 4 4-4 4M3 6h3c2 0 3 1 4 3m4 6c1 2 2 3 4 3h3m-4-4 4 4-4 4"/>',
@@ -142,7 +144,8 @@
   }
   function routeTools(r) {
     const summary=r.schedule ? window.atlasTimeline.summary(r) : "";
-    return '<div class="aj-tools">'+button("timeline",r.id,t("时间轴","Timeline")+(summary?" · "+summary:""),"clock","ap-small ap-tinted",null,{disabled:!r.stops.length})+
+    return button("travel",r.id,t("旅行模式","Travel mode"),"travel","ap-primary at-start",null,{disabled:!r.stops.length}) +
+      '<div class="aj-tools">'+button("timeline",r.id,t("时间轴","Timeline")+(summary?" · "+summary:""),"clock","ap-small ap-tinted",null,{disabled:!r.stops.length})+
       button("optimize",r.id,t("智能优化","Optimize"),"optimize","ap-small ap-tinted",null,{disabled:r.stops.length<3})+'</div>';
   }
   function routesView(s) {
@@ -152,7 +155,8 @@
     const title = header(t("我的路线", "My routes"), { count: s.routes.length, tools: historyTools() + button("newRoute",null,t("开始规划", "New route"),"plus","ap-primary") });
     const layers = journeyEntry(s) + libraryTools() + '<button type="button" class="ap-layer-entry"' + attrs("layers") + '>' + icon("layers") +
       '<strong>' + t("地图图层", "Map layers") + '</strong><span>' + activeMapType(s).name + '</span>' + icon("next") + '</button>';
-    const sync = '<button type="button" class="ap-layer-entry" data-action="sync">' + icon("globe") +
+    const sync = '<button type="button" class="ap-layer-entry" data-action="install">'+icon("install")+'<strong>'+t("安装 Aina","Install Aina")+'</strong><span>'+t("添加到主屏幕","Add to Home Screen")+'</span>'+icon("next")+'</button>' +
+      '<button type="button" class="ap-layer-entry" data-action="sync">' + icon("globe") +
       '<strong>' + t("我的数据", "My data") + '</strong><span data-sync-status>' + esc(window.atlasSync.status()) + '</span>' + icon("next") + '</button>';
     const settings = '<footer class="ap-data-settings">' + (s.routes.length ? '<small>' + t("步行时间和距离为估算值。", "Walking times and distances are estimates.") + '</small>' : "") +
       button("googleSettings", null, t("连接 Google 地图", "Connect Google Maps"), "globe", "ap-small ap-link") + '</footer>';

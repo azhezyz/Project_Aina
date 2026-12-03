@@ -222,7 +222,7 @@
     update();
     dialog.showModal();
   }
-  window.atlasTimeline = {open, summary};
+  window.atlasTimeline = {open, summary, calculate, stamp};
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {calculate, summary, hoursCheck, parseTime, stamp, walkingText};
   }

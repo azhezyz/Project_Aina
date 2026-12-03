@@ -27,6 +27,17 @@ The optimizer uses available walking data, including the bundled Kyoto graph. If
 
 **Storage and sharing.** Local mode uses this browser. The private Cloud Run edition uses Google IAP and Firestore for account-scoped sync. Invitations grant access to one route. Travel dates, schedules, personal notes, photos and favorites remain private. Use **My data** to export or merge a travel plan. Keep backups private.
 
+## Travel mode
+
+Open **My routes**, choose a walk and select **Travel mode**. The map isolates that route and shows the day and planned arrival time where available.
+
+- **Check in** or **Skip** to advance. Pick another destination on the map or in **All stops**. Restore individual stops or reset the walk there. Reopening resumes at the first pending stop.
+- **Locate me** requests foreground location access. The blue dot shows your position and accuracy, and the card shows straight-line distance. **Recenter** moves the map back to you. Aina drops fixes in the background and stops watching on exit. It never saves a GPS track.
+- **Walk** sends the destination to [Google Maps](https://developers.google.com/maps/documentation/urls/get-started) for walking directions or navigation. Google Maps determines the origin. Check-ins are manual and work without location access.
+- Visits and skips sync between devices on the same cloud account. Shared routes and JSON exports omit them.
+
+Open **My routes → Install Aina** for installation options. On iPhone, use Safari’s Share menu and Add to Home Screen. Opening the private app still requires a network connection and an approved Google account. The service worker shows a reconnect page offline and never caches itineraries, photos, credentials or login responses.
+
 ## Make a Kyoto route poster
 
 Each print shows the same view of **Higashiyama Highlights**. Aina draws the walking line and numbered stops over each illustration. Open any print at full size to see the street detail.

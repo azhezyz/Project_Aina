@@ -4,8 +4,8 @@
   const past=[],future=[];
   let model,drag,frame,droppedPointer;
   function snapshot() {
-    const {routes,journeys,visibleIds,activeRouteId,editingRouteId}=model.state;
-    return structuredClone({routes,journeys,visibleIds,activeRouteId,editingRouteId});
+    const {routes,journeys,visibleIds,activeRouteId,editingRouteId,travelProgress}=model.state;
+    return structuredClone({routes,journeys,visibleIds,activeRouteId,editingRouteId,travelProgress});
   }
   function checkpoint() {
     past.push(snapshot()); if(past.length>50)past.shift();
@@ -15,7 +15,10 @@
   function restore(redo=false) {
     const from=redo?future:past, to=redo?past:future;
     if(!from.length)return;
-    to.push(snapshot()); Object.assign(model.state,from.pop());
+    to.push(snapshot());
+    const next=from.pop();
+    next.travelProgress=window.AinaProgress.restore(next);
+    Object.assign(model.state,next);
     model.dismiss();
     model.commit();
     model.notify(redo?t("已重做","Redone"):t("已撤销","Undone"));
@@ -95,7 +98,7 @@
     document.addEventListener("keydown",e=>{
       if(drag && e.key==="Escape"){finish(e);e.stopPropagation();return;}
       if((!e.ctrlKey && !e.metaKey) || e.altKey || e.isComposing || e.target.closest("input,textarea,[contenteditable]") ||
-        document.querySelector("dialog[open]") || model.state.view==="name" || model.preview())return;
+        document.querySelector("dialog[open]") || model.state.view==="name" || model.preview() || window.AinaTravel.active())return;
       const key=e.key.toLowerCase();
       if(key!=="z" && key!=="y")return;
       e.preventDefault();restore(key==="y"||e.shiftKey);

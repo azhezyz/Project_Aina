@@ -11,6 +11,7 @@
   // Object order varies across Flask, local storage and the two language versions.
   function signature(data) {
     const trip = {...data.trip};
+    if (!Object.keys(trip.travelProgress || {}).length) delete trip.travelProgress;
     if (!trip.journeys?.length) delete trip.journeys;
     if (!trip.favorites?.length) delete trip.favorites;
     delete trip.activeRouteId; // Selecting a route isn't an edit.
@@ -39,7 +40,7 @@
     if (remote !== conflict) return;
     try {
       const local = model.read();
-      const next = mode === "merge" ? window.atlasTransfer.merge(local,remote.data) : remote.data;
+      const next = mode === "merge" ? window.atlasTransfer.merge(local,remote.data,{sameAccount:true}) : remote.data;
       if (mode === "cloud" && !confirm(t("用云端版本替换本机未同步的修改？可先导出本机备份。","Replace unsynced changes with the cloud version? You can export a backup first."))) return;
       replace(next);
       remember(remote.version,remote.data);
@@ -153,8 +154,9 @@
     item("h2",t("我的数据","My data")).id = "sync-heading";
     status = item("strong",message);
     status.setAttribute("role","status");
-    item("p",enabled ? t("路线、固定地点、备注和地图图层会在同一 Google 账号的设备间同步。","Routes, pins, notes and map layers sync across devices using this Google account.") :
-      t("路线保存在当前浏览器。导出备份后，可在正式站的「我的数据」中导入。","Routes are stored in this browser. Export a backup and import it under My data on the private site."));
+    item("p",enabled ? t("路线、打卡和跳过记录、固定地点、备注和地图图层会在同一 Google 账号的设备间同步。实时位置不会同步，也不会写入行程。","Routes, visited and skipped stops, pins, notes and map layers sync across this Google account. Your live location is never saved to your trip or synced.") :
+      t("路线和打卡记录保存在当前浏览器。导出备份后，可在正式站的「我的数据」中导入。","Routes and progress are stored in this browser. Export a backup and import it under My data on the private site."));
+    item("p",t("导出的行程文件不含打卡和跳过记录。","Trip exports exclude check-ins and skips."));
     if (enabled) {
       choices = item("section","");
       choices.hidden = true;

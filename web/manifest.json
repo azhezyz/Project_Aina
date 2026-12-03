@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Project Aina · Walking Atlas",
+  "short_name": "Aina",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f4ee",
+  "theme_color": "#f5f4ee",
+  "icons": [
+    { "src": "/icons/aina-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/aina-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/aina-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

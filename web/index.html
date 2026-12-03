@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f4ee">
+  <link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/aina-180.png">
+  <meta name="apple-mobile-web-app-title" content="Aina">
+  <meta name="mobile-web-app-capable" content="yes">
   <title data-en="Project Aina · Walking Atlas">Project Aina · 步行旅行地图</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='13' fill='%235551ab'/%3E%3Cpath d='m11 31 7-16 11 14 8-15' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="base.css">
@@ -22,6 +26,7 @@
   <link rel="stylesheet" href="timeline.css">
   <link rel="stylesheet" href="optimizer.css">
   <link rel="stylesheet" href="planning.css">
+  <link rel="stylesheet" href="travel.css">
 </head>
 <body>
   <main id="atlas" aria-label="步行旅行地图" data-en-aria-label="Walking atlas">
@@ -55,6 +60,16 @@
     <div id="delete-feedback" class="undo-banner" hidden><span id="deleted-name" role="status"></span><button id="undo-delete" type="button" data-en="Undo">撤销</button></div>
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
   </main>
+  <dialog id="aina-install" class="pc-dialog" aria-labelledby="aina-install-title">
+    <div class="pc-dialog-heading">
+      <img src="/icons/aina-180.png" width="44" height="44" alt="" style="border-radius: 12px">
+      <h2 id="aina-install-title" style="flex: 1" data-en="Install Aina">安装 Aina</h2>
+      <button type="button" aria-label="关闭" data-en-aria-label="Close" data-dismiss>×</button>
+    </div>
+    <p id="aina-install-tip" role="status"></p>
+    <p class="pc-help" data-en="Opening the map requires a connection and an approved Google account. The installer does not save routes, photos or location for offline use.">打开地图需要网络和获准访问的 Google 账号。安装时不会离线缓存路线、照片或实时位置。</p>
+    <div class="pc-dialog-buttons"><button id="aina-install-confirm" class="pc-primary" type="button" data-en="Install" hidden>立即安装</button></div>
+  </dialog>
   <dialog id="google-settings" class="pc-dialog" aria-labelledby="pc-settings-title">
     <form id="google-key-form">
       <div class="pc-dialog-heading"><h2 id="pc-settings-title" data-en="Connect Google Maps">连接 Google 地图</h2><button aria-label="关闭设置" data-en-aria-label="Close settings" type="button" data-dismiss>×</button></div>
@@ -72,6 +87,7 @@
   <script src="/local-config.js"></script>
   <script src="project-features.js"></script>
   <script src="locale.js"></script>
+  <script src="install.js"></script>
   <script src="places.js"></script>
   <script src="saved-places.js"></script>
   <script src="photo-catalog.js"></script>
@@ -104,6 +120,9 @@
   <script src="optimizer.js"></script>
   <script src="timeline.js"></script>
   <script src="journeys.js"></script>
+  <script src="travel-location.js"></script>
+  <script src="travel-progress.js"></script>
+  <script src="travel.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

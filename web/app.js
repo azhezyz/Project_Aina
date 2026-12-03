@@ -46,16 +46,20 @@
     places, routes, activeRouteId: draftId ?? (ids.has(restored?.activeRouteId) ? restored.activeRouteId : routes[0]?.id ?? null),
     visibleIds: initialVisible, editingRouteId: draftId,
     journeys: planning.journeys(restored?.journeys,routes,byId),
+    travelProgress: window.AinaProgress.clean(validRoutes && restored.travelProgress,routes),
     favorites: window.atlasFavorites.clean(restored?.favorites),
     pinnedIds: Array.isArray(restored?.pinnedIds) ? [...new Set(restored.pinnedIds.filter(id => byId.has(id)))].slice(0, 2) : [],
     view: "routes", selectedId: null, webBack: "place",
     appearance: window.atlasLayerPrefs.read(), basemap: map.getBasemapState(),
     streetView: "closed", streetViewMessage: "", capturingMap:false, captureMessage:""
   };
+  window.AinaProgress.start(state,save);
   const palette = ["#3272a1", "#84619d", "#b25156", "#417943", "#087e83", "#c36138"];
   const editor = window.atlasEditor, favorites = window.atlasFavorites;
   let preview = null;
+  const travel = window.AinaTravel;
   function mapState() {
+    if (travel.active()) return travel.mapState(state);
     return preview ? {...state, routes:[preview], activeRouteId:preview.id, visibleIds:[preview.id], pinnedIds:[]} : state;
   }
   function endPreview() {
@@ -163,7 +167,7 @@
     const savedPlaces = catalog.snapshot(routes, [...pinnedIds,...state.favorites.map(f=>f.id),...journeys.flatMap(j=>j.unassigned)]);
     // Keep provider display names out of persisted route titles.
     const savedRoutes = routes.map(({minutes, km, zh, en, ...r}) => ({...r, name: r.defaultName || fixedTitle(r,false)}));
-    return {schemaVersion:5, journeys, routes:savedRoutes, activeRouteId, visibleIds, pinnedIds, savedPlaces, favorites:state.favorites};
+    return {schemaVersion:5, journeys, travelProgress:state.travelProgress, routes:savedRoutes, activeRouteId, visibleIds, pinnedIds, savedPlaces, favorites:state.favorites};
   }
   function syncData() {
     const trip = snapshotTrip();
@@ -178,6 +182,7 @@
     catalog.recoverReferences(trip.routes, trip.pinnedIds);
     state.routes = trip.routes.map(r => ({...r, stops:[...r.stops]}));
     state.journeys = planning.journeys(trip.journeys,state.routes,byId);
+    state.travelProgress = window.AinaProgress.clean(trip.travelProgress,state.routes);
     state.visibleIds = [...trip.visibleIds];
     state.pinnedIds = [...trip.pinnedIds];
     if (!state.routes.some(r => r.id === state.editingRouteId)) {
@@ -205,6 +210,7 @@
     }
   }
   function save() {
+    state.travelProgress = window.AinaProgress.clean(state.travelProgress,state.routes);
     try {
       const id = state.editingRouteId;
       if (id) window.atlasStorage.session.setItem(editingKey, id);
@@ -238,7 +244,8 @@
       r.name = (title ? title + t(" · 步行路线"," · Walking Route") : numberedTitle) + translatedCopySuffix.repeat(template.length - 1);
     }
     map.setState(mapState());
-    $("atlas").classList.toggle("ae-editing",state.view==="route");
+    $("atlas").classList.toggle("ae-editing",state.view==="route" && !travel.active());
+    if (travel.active()) travel.refresh();
     windows.refresh(state);
     updateEditingChip();
     if (state.view === "name") renderName();
@@ -489,6 +496,8 @@
       case "favorite": favorites.edit(value); break;
       case "favorites": favorites.open(); break;
       case "journeys": window.atlasJourneys.open(value); break;
+      case "install": window.AinaInstall.open(); break;
+      case "travel": travel.open(value,{state,render,requestName,notify}); break;
       case "timeline": planRoute(value,false); break;
       case "optimize": planRoute(value,true); break;
       case "share": window.atlasShare.open(value); break;
@@ -711,8 +720,9 @@
     state.routes.filter(r => changed.includes(r.id)).forEach(updateEstimate);
     render();
   });
-  map.mount({ canvas: $("map"), places, routes: state.routes, onPlace: id => openPlace(id),
-    onGooglePlace: data => googlePlace(data, false), onRoute: openRoute, onViewChange: () => {} });
+  map.mount({ canvas: $("map"), places, routes: state.routes, onPlace: id => travel.active() ? travel.select(id) : openPlace(id),
+    onGooglePlace: data => travel.active() ? travel.select("google:"+data.placeId) : googlePlace(data, false),
+    onRoute: id => travel.active() ? map.focusRoute(id) : openRoute(id), onViewChange: () => {} });
   window.addEventListener("aina-google-configured", () => {
     map.setGoogleBasemap(window.atlasGoogle.isConfigured());
     render();
@@ -736,7 +746,7 @@
   map.setAppearance(state.appearance);
   map.setGoogleBasemap(window.atlasGoogle.isConfigured());
   if (map.getRouteMeters) state.routes.forEach(updateEstimate);
-  sheet.mount({ sheet: $("sheet"), handle: $("sheet-handle"), body, onHeight: height => map.setBottom(state.view==="route" && innerWidth>=960 ? 0 : height),
+  sheet.mount({ sheet: $("sheet"), handle: $("sheet-handle"), body, onHeight: height => !travel.active() && map.setBottom(state.view==="route" && innerWidth>=960 ? 0 : height),
     onCloseWindows: () => {
       const count = windows.closeAll();
       if (count) notify(t("已关闭 " + count + " 个地点窗口","Closed " + count + (count === 1 ? " place window" : " place windows")));
@@ -759,7 +769,7 @@
   const untouched = routes.length === initialRoutes.length && routes.every((r,i) =>
     r.id === initialRoutes[i].id && r.nameOrigin?.preset === r.id && r.status === "complete" &&
     JSON.stringify(r.stops) === JSON.stringify(initialRoutes[i].stops)) &&
-    !state.journeys.length && !routes.some(r=>r.schedule) && !state.favorites.length && !state.pinnedIds.length && state.visibleIds.length === routes.length &&
+    !Object.keys(state.travelProgress).length && !state.journeys.length && !routes.some(r=>r.schedule) && !state.favorites.length && !state.pinnedIds.length && state.visibleIds.length === routes.length &&
     JSON.stringify(state.appearance) === JSON.stringify(window.atlasLayerPrefs.defaults);
   window.atlasSync.start({read:syncData, apply:applyData, untouched,
     busy:() => editor.busy() || state.view === "name" || Boolean(document.querySelector("dialog[open]:not(#sync-dialog)"))});
@@ -796,6 +806,10 @@
     onSettings:() => window.atlasPlaceCard.settings()});
   document.addEventListener("keydown", event => {
     if (event.target === query || event.isComposing || document.querySelector("dialog[open]")) return;
+    if (travel.active()) {
+      if (event.key === "Escape") travel.close();
+      return;
+    }
     if (state.streetView === "open") return;
     const editing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
     if (event.key === "Escape" && preview) { endPreview(); return; }

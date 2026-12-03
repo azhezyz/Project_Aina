@@ -39,6 +39,7 @@
   let sheetHeight = 0, attributionGap = 0;
   const pointers = new Map();
   let gesture = null;
+  let userPosition = null;
 
   // The offline geometry is encoded in local metres. Match its east-west
   // scale exactly and use Web Mercator for the north-south axis on Google.
@@ -199,6 +200,7 @@
       });
       streetView = window.atlasGoogleAppearance.streetView(googleMap);
       nativeLayer = window.atlasNativeMap.connect(googleMap,sdk,callbacks);
+      nativeLayer.setUserPosition(userPosition);
       // Remember the resting camera for the toolbar and offline fallback only.
       googleListeners.push(googleMap.addListener('idle', readGoogleCamera));
       googleListeners.push(googleMap.addListener('click', googleClick));
@@ -795,6 +797,14 @@
     const shown=routeList.filter(row=>visible.has(row.id)).sort((a,b)=>Number(a.id===activeId)-Number(b.id===activeId));
     const projected=projectedRoutes(shown);
     projected.forEach(renderRoute);drawFeatures(shown,projected);
+    if (userPosition) {
+      const {lat,lng,accuracy} = userPosition;
+      const [x,y] = loc(lat,lng);
+      if (onscreen(x,y) && insideOffline(meterPoint(lat,lng))) {
+        circle(x,y,Math.min(accuracy*scale,width+height),'rgba(32,115,242,.13)','rgba(32,115,242,.4)');
+        circle(x,y,8,'#2073f2','#fff',3);
+      }
+    }
   }
 
   function zoomAt(factor,x=width/2,y=(height-bottom)/2) {
@@ -971,6 +981,16 @@
     resetView,
     zoomBy(delta){zoomAt(Math.pow(1.4,delta));},
     focusPlace,
+    setUserPosition(point) {
+      userPosition = point;
+      nativeLayer?.setUserPosition(point);
+      drawSoon();
+    },
+    centerUserPosition() {
+      if (!userPosition || basemapState === 'loading') return false;
+      if (basemapState !== 'google' && !insideOffline(meterPoint(userPosition.lat,userPosition.lng))) return false;
+      return focusPlace(userPosition);
+    },
     focusRoute,
     hasLocalLeg,
     getWalkingSegment,

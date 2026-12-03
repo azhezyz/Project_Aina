@@ -107,6 +107,26 @@ def valid_preferences(prefs):
     return isinstance(labels, dict) and all(isinstance(flag, bool) for flag in labels.values())
 
 
+def trim_progress(trip):
+    # Shared edits and older clients may have removed routes or individual stops.
+    # Check-ins are private marks, never coordinates, timestamps or tracking data.
+    if "travelProgress" not in trip:
+        return
+    progress = trip["travelProgress"]
+    if not isinstance(progress, dict):
+        abort(400)
+    stops = {r["id"]: set(r["stops"]) for r in trip["routes"]}
+    cleaned = {}
+    for rid, marks in progress.items():
+        if not isinstance(marks, dict) or any(v not in ("visited", "skipped") for v in marks.values()):
+            abort(400)
+        if rid in stops:
+            current = {pid: status for pid, status in marks.items() if pid in stops[rid]}
+            if current:
+                cleaned[rid] = current
+    trip["travelProgress"] = cleaned
+
+
 def encode_workspace(data):
     if not isinstance(data, dict) or data.keys() != {"trip", "preferences"}:
         abort(400)
@@ -124,6 +144,7 @@ def encode_workspace(data):
         abort(400)
     if not valid_journeys(trip.get("journeys", []), ids):
         abort(400)
+    trim_progress(trip)
     favorites = trip.get("favorites", [])
     if not isinstance(favorites, list):
         abort(400)
@@ -169,10 +190,13 @@ def save(transaction, ref, expected, encoded):
     current = workspace(ref.get(transaction=transaction))
     if current["version"] != expected:
         return current, 409
-    # Preserve favorites when an already-open older client saves an unrelated edit.
+    # Preserve newer fields when an already-open older client saves an unrelated edit.
     incoming = json.loads(encoded)
     previous = (current["data"] or {}).get("trip", {})
     trip = incoming["trip"]
+    if "travelProgress" in previous and "travelProgress" not in trip:
+        trip["travelProgress"] = previous["travelProgress"]
+        encoded = encode_workspace(incoming)
     if "journeys" in previous and "journeys" not in trip:
         routes = {r["id"]: r for r in trip["routes"]}
         trip["journeys"] = previous["journeys"]
